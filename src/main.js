@@ -15,6 +15,8 @@ import {
   playerId,
   getCommanderName,
   setCommanderName,
+  getCommanderAvatar,
+  setCommanderAvatar,
   createMatchRecord,
   createOnlineRoom,
   fetchPublicWaitingRooms,
@@ -25,7 +27,7 @@ import {
   subscribeToMatch,
   isSupabaseConfigured
 } from './lib/supabase.js';
-import { getChessPieceSvg, getPersonaPortraitSvg } from './ui/portraits.js';
+import { COMMANDERS, getCommanderById, getChessPieceSvg, getPersonaPortraitSvg } from './ui/portraits.js';
 import { audioHaptics } from './ui/audioHaptics.js';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -39,7 +41,9 @@ const state = {
   roomCode: null,
   matchStatus: 'active', // 'waiting' | 'active' | 'finished'
   hostName: 'Komandan Putih',
+  hostAvatar: 'sora',
   guestName: 'Lawan',
+  guestAvatar: 'shiro',
   turnCount: 0,
   selectedSquare: null,
   legalMoves: [],
@@ -63,6 +67,7 @@ const dashboardView = document.getElementById('dashboard-view');
 const gameView = document.getElementById('game-view');
 
 // Dashboard DOM
+const commanderGrid = document.getElementById('commander-grid');
 const dashCommanderInput = document.getElementById('dash-commander-name');
 const dashRoomPublic = document.getElementById('dash-room-public');
 const dashJoinCodeInput = document.getElementById('dash-join-code');
@@ -71,6 +76,7 @@ const lobbyRoomList = document.getElementById('lobby-room-list');
 const dashRealtimeBadge = document.getElementById('dash-realtime-badge');
 
 // Game DOM
+const gameMyAvatar = document.getElementById('game-my-avatar');
 const boardEl = document.getElementById('chessboard');
 const hudTurnLabel = document.getElementById('hud-turn-label');
 const roomCodeBadge = document.getElementById('room-code-badge');
@@ -142,17 +148,21 @@ async function loadLobbyRooms() {
   lobbyRoomList.innerHTML = rooms
     .map((r) => {
       const isOwn = r.host_player_id === playerId;
+      const cmd = getCommanderById(r.host_avatar || 'sora');
       return `
-      <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-xs font-black text-white truncate">${r.host_name || 'Komandan'}</div>
-          <div class="text-[11px] font-mono text-rose-400">Kode: ${r.room_code || '------'}</div>
+      <div class="p-3 rounded-lg bg-[#070312] border border-fuchsia-500/30 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="${cmd.img}" alt="${cmd.name}" class="w-9 h-9 rounded-full object-cover border border-cyan-400 shrink-0" />
+          <div class="min-w-0">
+            <div class="text-xs font-black text-white truncate">${r.host_name || 'Komandan'}</div>
+            <div class="text-[11px] font-mono text-fuchsia-400">Kode: ${r.room_code || '------'}</div>
+          </div>
         </div>
         <button
           type="button"
           data-join-id="${r.id}"
           ${isOwn ? 'disabled' : ''}
-          class="join-lobby-btn shrink-0 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-[11px] font-black uppercase"
+          class="join-lobby-btn shrink-0 px-3 py-1.5 rounded bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-white text-[11px] font-black uppercase"
         >
           ${isOwn ? 'Milikmu' : 'Lawan!'}
         </button>
@@ -164,6 +174,43 @@ async function loadLobbyRooms() {
     btn.addEventListener('click', () => {
       const id = btn.dataset.joinId;
       if (id) handleJoinRoom({ matchId: id });
+    });
+  });
+}
+
+function renderCommanderSelector() {
+  if (!commanderGrid) return;
+  const activeId = getCommanderAvatar();
+  commanderGrid.innerHTML = COMMANDERS.map((c) => {
+    const selected = c.id === activeId;
+    return `
+      <button
+        type="button"
+        data-cmd-id="${c.id}"
+        class="cmd-card group relative rounded-xl overflow-hidden border-2 text-left transition active:scale-95 ${
+          selected
+            ? `${c.ring} ring-2 shadow-[0_0_18px_rgba(236,72,153,0.45)] bg-indigo-950/90`
+            : 'border-indigo-900/80 hover:border-fuchsia-500/60 bg-[#070312]/90'
+        }"
+      >
+        <div class="aspect-square w-full overflow-hidden relative">
+          <img src="${c.img}" alt="${c.name}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
+          <div class="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#070312] via-[#070312]/70 to-transparent"></div>
+          ${selected ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-cyan-400 text-indigo-950 text-[9px] font-black uppercase">Dipilih</span>' : ''}
+        </div>
+        <div class="px-2.5 py-2">
+          <div class="text-xs font-black uppercase tracking-wide text-white">${c.name}</div>
+          <div class="text-[10px] font-semibold text-fuchsia-300/85 truncate">${c.title}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+
+  commanderGrid.querySelectorAll('.cmd-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setCommanderAvatar(btn.dataset.cmdId);
+      audioHaptics.playSelect();
+      renderCommanderSelector();
     });
   });
 }
@@ -181,6 +228,7 @@ async function showDashboard() {
   showDashError('');
 
   dashCommanderInput.value = getCommanderName();
+  renderCommanderSelector();
   await loadLobbyRooms();
 
   state.unsubLobby?.();
@@ -196,7 +244,7 @@ function enterGameView() {
   gameView.classList.remove('hidden');
 }
 
-function resetGameState({ mode, myColor, matchId = null, roomCode = null, status = 'active', hostName, guestName }) {
+function resetGameState({ mode, myColor, matchId = null, roomCode = null, status = 'active', hostName, hostAvatar, guestName, guestAvatar }) {
   state.chess = new Chess();
   state.mode = mode;
   state.myColor = myColor;
@@ -205,7 +253,9 @@ function resetGameState({ mode, myColor, matchId = null, roomCode = null, status
   state.roomCode = roomCode;
   state.matchStatus = status;
   state.hostName = hostName || 'Komandan Putih';
+  state.hostAvatar = hostAvatar || 'sora';
   state.guestName = guestName || (mode === 'ai' ? 'AI Taktis' : 'Menunggu...');
+  state.guestAvatar = guestAvatar || 'shiro';
   state.turnCount = 0;
   state.selectedSquare = null;
   state.legalMoves = [];
@@ -239,11 +289,25 @@ function updateMatchMetaUi() {
     waitingBanner.classList.add('hidden');
   }
 
+  if (gameMyAvatar) {
+    const myCmd = getCommanderById(state.myColor === 'w' ? state.hostAvatar : state.guestAvatar);
+    gameMyAvatar.src = myCmd.img;
+    gameMyAvatar.alt = myCmd.name;
+  }
+
   if (playersMatchBar) {
+    const hostCmd = getCommanderById(state.hostAvatar);
+    const guestCmd = getCommanderById(state.guestAvatar);
     playersMatchBar.innerHTML = `
-      <span class="text-zinc-200">⬜ ${state.hostName}</span>
-      <span class="text-rose-400 font-black">VS</span>
-      <span class="text-zinc-200">⬛ ${state.guestName}</span>
+      <span class="flex items-center gap-1.5 text-cyan-200 truncate">
+        <img src="${hostCmd.img}" class="w-5 h-5 rounded-full object-cover border border-cyan-300" alt="" />
+        ${state.hostName}
+      </span>
+      <span class="text-fuchsia-400 font-black shrink-0">VS</span>
+      <span class="flex items-center gap-1.5 text-fuchsia-200 truncate">
+        ${state.guestName}
+        <img src="${guestCmd.img}" class="w-5 h-5 rounded-full object-cover border border-fuchsia-400" alt="" />
+      </span>
     `;
   }
 }
@@ -259,6 +323,7 @@ function subscribeActiveOnlineMatch(matchId) {
       if (state.matchStatus === 'waiting' && updated.status === 'active') {
         state.matchStatus = 'active';
         state.guestName = updated.guest_name || 'Lawan Online';
+        state.guestAvatar = updated.guest_avatar || 'shiro';
         audioHaptics.playSelect();
         updateMatchMetaUi();
         updateTurnHud();
@@ -315,12 +380,15 @@ function subscribeActiveOnlineMatch(matchId) {
 async function startSoloAiMatch() {
   enterGameView();
   const hostName = setCommanderName(dashCommanderInput.value);
+  const hostAvatar = getCommanderAvatar();
   resetGameState({
     mode: 'ai',
     myColor: 'w',
     status: 'active',
     hostName,
-    guestName: 'AI Taktis'
+    hostAvatar,
+    guestName: 'AI Taktis',
+    guestAvatar: hostAvatar === 'jibril' ? 'shiro' : 'jibril'
   });
 
   if (isSupabaseConfigured) {
@@ -345,6 +413,7 @@ async function startSoloAiMatch() {
 async function handleCreateOnlineRoom() {
   showDashError('');
   const hostName = setCommanderName(dashCommanderInput.value);
+  const hostAvatar = getCommanderAvatar();
   const isPublic = dashRoomPublic.checked;
 
   const tempChess = new Chess();
@@ -352,6 +421,7 @@ async function handleCreateOnlineRoom() {
   const { match, error } = await createOnlineRoom({
     fen: tempChess.fen(),
     hostName,
+    hostAvatar,
     isPublic,
     pieceStates: tracker.allPieces
   });
@@ -369,6 +439,7 @@ async function handleCreateOnlineRoom() {
     roomCode: match.room_code,
     status: 'waiting',
     hostName,
+    hostAvatar,
     guestName: 'Menunggu...'
   });
   supabaseBadge.textContent = 'Realtime OK';
@@ -379,6 +450,7 @@ async function handleCreateOnlineRoom() {
 async function handleJoinRoom({ roomCode, matchId }) {
   showDashError('');
   const guestName = setCommanderName(dashCommanderInput.value);
+  const guestAvatar = getCommanderAvatar();
   const tempChess = new Chess();
   const tracker = createInitialPieceTracker(tempChess, 'b');
 
@@ -386,6 +458,7 @@ async function handleJoinRoom({ roomCode, matchId }) {
     roomCode,
     matchId,
     guestName,
+    guestAvatar,
     pieceStates: tracker.allPieces
   });
 
@@ -402,7 +475,9 @@ async function handleJoinRoom({ roomCode, matchId }) {
     roomCode: match.room_code,
     status: 'active',
     hostName: match.host_name || 'Komandan Putih',
-    guestName
+    hostAvatar: match.host_avatar || 'sora',
+    guestName,
+    guestAvatar
   });
   supabaseBadge.textContent = 'Realtime OK';
   supabaseBadge.className = 'text-[10px] md:text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono';
@@ -529,10 +604,10 @@ function renderBoard() {
       btn.dataset.square = square;
       btn.setAttribute('aria-label', `Petak ${square}`);
 
-      let bgClass = isLight ? 'bg-zinc-300' : 'bg-zinc-700';
-      if (isLastMove) bgClass = isLight ? 'bg-amber-200/80' : 'bg-amber-900/60';
-      if (isSelected) bgClass = 'bg-rose-500/80 ring-2 ring-inset ring-white';
-      if (isPendingTarget) bgClass = 'bg-emerald-500/80 ring-2 ring-inset ring-white';
+      let bgClass = isLight ? 'bg-violet-100/95' : 'bg-[#2a1252]';
+      if (isLastMove) bgClass = isLight ? 'bg-amber-200/90' : 'bg-amber-700/50';
+      if (isSelected) bgClass = 'bg-fuchsia-500/80 ring-2 ring-inset ring-cyan-300';
+      if (isPendingTarget) bgClass = 'bg-cyan-400/80 ring-2 ring-inset ring-white';
 
       btn.className = `relative w-full h-full flex items-center justify-center p-1 transition-colors ${bgClass} active:brightness-110`;
 

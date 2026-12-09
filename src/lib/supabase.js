@@ -5,6 +5,7 @@ const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 const PLAYER_ID_STORAGE_KEY = 'ncnl_player_id';
 const COMMANDER_NAME_KEY = 'ncnl_commander_name';
+const COMMANDER_AVATAR_KEY = 'ncnl_commander_avatar';
 
 export function getOrCreatePlayerId() {
   let id = localStorage.getItem(PLAYER_ID_STORAGE_KEY);
@@ -24,6 +25,16 @@ export function getCommanderName() {
 export function setCommanderName(name) {
   const clean = (name || '').trim().slice(0, 24) || 'Komandan Sora';
   localStorage.setItem(COMMANDER_NAME_KEY, clean);
+  return clean;
+}
+
+export function getCommanderAvatar() {
+  return localStorage.getItem(COMMANDER_AVATAR_KEY) || 'sora';
+}
+
+export function setCommanderAvatar(avatarId) {
+  const clean = ['sora', 'shiro', 'steph', 'jibril'].includes(avatarId) ? avatarId : 'sora';
+  localStorage.setItem(COMMANDER_AVATAR_KEY, clean);
   return clean;
 }
 
@@ -81,6 +92,7 @@ export async function createMatchRecord({ fen, playerColor = 'w', pieceStates = 
       player_id: playerId,
       host_player_id: playerId,
       host_name: getCommanderName(),
+      host_avatar: getCommanderAvatar(),
       mode: 'ai',
       status: 'active',
       player_color: playerColor,
@@ -101,7 +113,7 @@ export async function createMatchRecord({ fen, playerColor = 'w', pieceStates = 
   return match;
 }
 
-export async function createOnlineRoom({ fen, hostName, isPublic = true, pieceStates = [] }) {
+export async function createOnlineRoom({ fen, hostName, hostAvatar, isPublic = true, pieceStates = [] }) {
   if (!supabase) return { error: 'Supabase belum dikonfigurasi' };
 
   const roomCode = generateRoomCode();
@@ -111,6 +123,7 @@ export async function createOnlineRoom({ fen, hostName, isPublic = true, pieceSt
       player_id: playerId,
       host_player_id: playerId,
       host_name: hostName || getCommanderName(),
+      host_avatar: hostAvatar || getCommanderAvatar(),
       mode: 'online',
       room_code: roomCode,
       status: 'waiting',
@@ -135,7 +148,7 @@ export async function fetchPublicWaitingRooms() {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from('matches')
-    .select('id, room_code, host_name, host_player_id, status, created_at')
+    .select('id, room_code, host_name, host_avatar, host_player_id, status, created_at')
     .eq('mode', 'online')
     .eq('status', 'waiting')
     .eq('is_public', true)
@@ -149,7 +162,7 @@ export async function fetchPublicWaitingRooms() {
   return data || [];
 }
 
-export async function joinOnlineRoom({ roomCode, matchId, guestName, pieceStates = [] }) {
+export async function joinOnlineRoom({ roomCode, matchId, guestName, guestAvatar, pieceStates = [] }) {
   if (!supabase) return { error: 'Supabase belum dikonfigurasi' };
 
   let query = supabase
@@ -177,6 +190,7 @@ export async function joinOnlineRoom({ roomCode, matchId, guestName, pieceStates
     .update({
       guest_player_id: playerId,
       guest_name: guestName || getCommanderName(),
+      guest_avatar: guestAvatar || getCommanderAvatar(),
       status: 'active'
     })
     .eq('id', target.id)
