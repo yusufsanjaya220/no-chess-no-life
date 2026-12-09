@@ -129,6 +129,12 @@ const slashAttackerImg = document.getElementById('slash-attacker-img');
 const slashAttackerLabel = document.getElementById('slash-attacker-label');
 const slashVictimImg = document.getElementById('slash-victim-img');
 const slashVictimLabel = document.getElementById('slash-victim-label');
+const defectionOverlay = document.getElementById('defection-overlay');
+const defectBadge = document.getElementById('defect-badge');
+const defectCard = document.getElementById('defect-card');
+const defectImg = document.getElementById('defect-img');
+const defectSideBar = document.getElementById('defect-side-bar');
+const defectDesc = document.getElementById('defect-desc');
 const checkmateOverlay = document.getElementById('checkmate-overlay');
 const cmBadge = document.getElementById('cm-badge');
 const cmTitle = document.getElementById('cm-title');
@@ -376,6 +382,10 @@ const PIECE_IMG_BY_TYPE = {
   p: '/assets/pieces/pawn.jpg'
 };
 
+const SLASH_IMG_BY_TYPE = {
+  q: '/assets/slash/queen.jpg'
+};
+
 function playKillSlashSequence({ attackerType = 'q', victimType = 'p' }) {
   return new Promise((resolve) => {
     if (!killSlashOverlay) {
@@ -383,8 +393,8 @@ function playKillSlashSequence({ attackerType = 'q', victimType = 'p' }) {
       return;
     }
 
-    slashAttackerImg.src = PIECE_IMG_BY_TYPE[attackerType] || PIECE_IMG_BY_TYPE.p;
-    slashVictimImg.src = PIECE_IMG_BY_TYPE[victimType] || PIECE_IMG_BY_TYPE.p;
+    slashAttackerImg.src = SLASH_IMG_BY_TYPE[attackerType] || PIECE_IMG_BY_TYPE[attackerType] || PIECE_IMG_BY_TYPE.p;
+    slashVictimImg.src = SLASH_IMG_BY_TYPE[victimType] || PIECE_IMG_BY_TYPE[victimType] || PIECE_IMG_BY_TYPE.p;
     slashAttackerLabel.textContent = `${attackerType.toUpperCase()} SLASH!`;
     slashVictimLabel.textContent = `${victimType.toUpperCase()} ELIMINATED`;
 
@@ -430,10 +440,60 @@ async function triggerCaptureFx(square, capturedType, attackerType = 'q') {
   showFxToast(`⚔️ ELIMINATED! (${(capturedType || 'P').toUpperCase()} Tumbang)`, 'capture');
 }
 
-function triggerDefectionFx(defection) {
+function playDefectionSequence({ type, square, pieceType = 'p' }) {
+  return new Promise((resolve) => {
+    if (!defectionOverlay) {
+      resolve();
+      return;
+    }
+
+    const isSelfBetrayal = type === 'SELF_TO_ENEMY';
+    defectImg.src = SLASH_IMG_BY_TYPE[pieceType] || PIECE_IMG_BY_TYPE[pieceType] || PIECE_IMG_BY_TYPE.p;
+    defectBadge.textContent = isSelfBetrayal ? 'PENGKHIANATAN!' : 'PEMBELOTAN MUSUH!';
+    defectBadge.className = isSelfBetrayal
+      ? 'mb-3 px-4 py-1 bg-rose-600 text-white text-xs font-black uppercase tracking-widest -skew-x-12 border-2 border-white shadow-lg'
+      : 'mb-3 px-4 py-1 bg-cyan-400 text-indigo-950 text-xs font-black uppercase tracking-widest -skew-x-12 border-2 border-white shadow-lg';
+
+    defectCard.className = `anim-defection-flip w-44 rounded-2xl border-4 overflow-hidden ${
+      isSelfBetrayal
+        ? 'border-rose-500 bg-zinc-950 shadow-[0_0_36px_rgba(244,63,94,0.85)]'
+        : 'border-cyan-300 bg-indigo-950 shadow-[0_0_36px_rgba(34,211,238,0.85)]'
+    }`;
+
+    defectSideBar.className = isSelfBetrayal
+      ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 px-2 py-1.5 text-xs font-black uppercase tracking-wider text-white'
+      : 'bg-gradient-to-r from-cyan-500 to-amber-500 px-2 py-1.5 text-xs font-black uppercase tracking-wider text-indigo-950';
+    defectSideBar.textContent = isSelfBetrayal ? 'BERPINDAH KE MUSUH' : 'BERGABUNG DENGANMU';
+
+    defectDesc.textContent = isSelfBetrayal
+      ? `Bidak di petak ${square || '?'} berkhianat dan menjadi pasukan lawan!`
+      : `Bidak musuh di petak ${square || '?'} membelot ke pihakmu!`;
+
+    defectionOverlay.classList.remove('hidden');
+    const animEls = defectionOverlay.querySelectorAll('.anim-defection-flip, .anim-defection-wave');
+    animEls.forEach((el) => {
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    });
+
+    const close = () => {
+      clearTimeout(timer);
+      defectionOverlay.removeEventListener('click', close);
+      defectionOverlay.classList.add('hidden');
+      resolve();
+    };
+
+    defectionOverlay.addEventListener('click', close);
+    const timer = setTimeout(close, 1650);
+  });
+}
+
+async function triggerDefectionFx(defection) {
   if (!defection) return;
   audioHaptics.playDefectionWarp();
   audioHaptics.vibrateDoubleAlert();
+  await playDefectionSequence(defection);
   const msg =
     defection.type === 'SELF_TO_ENEMY'
       ? `⚡ PENGKHIANATAN! Bidak di ${defection.square} membelot ke musuh!`
@@ -502,9 +562,14 @@ async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executed
   if (nextCount < prevCount) {
     await triggerCaptureFx('', capturedType || 'p', attackerType || 'n');
   }
-  if (executedMove && executedMove.includes('MEMBELOT')) {
+  if (executedMove && (executedMove.includes('MEMBELOT') || executedMove.includes('REKRUIT'))) {
     audioHaptics.playDefectionWarp();
-    showFxToast(`⚡ ${executedMove}`, 'defection');
+    const isRecruit = executedMove.includes('REKRUIT');
+    await playDefectionSequence({
+      type: isRecruit ? 'SELF_TO_ENEMY' : 'ENEMY_TO_US',
+      square: executedMove.match(/\(([a-h][1-8])\)/)?.[1] || '',
+      pieceType: 'p'
+    });
   }
   if (state.chess.isCheckmate()) {
     showCheckmateOverlay();
@@ -1114,7 +1179,7 @@ async function handlePromptSubmit(e) {
     await triggerCaptureFx(capturedSquare, capturedType, attackerType);
   }
   if (defectionResult) {
-    triggerDefectionFx(defectionResult);
+    await triggerDefectionFx(defectionResult);
   }
   if (state.chess.isCheckmate()) {
     showCheckmateOverlay();

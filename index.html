@@ -460,32 +460,56 @@
       <!-- Floating Capture / Defection FX Toast -->
       <div id="fx-toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg border-2 border-white shadow-[0_0_24px_rgba(236,72,153,0.75)] text-xs font-black uppercase tracking-wider text-white pointer-events-none whitespace-nowrap"></div>
 
-      <!-- Anime Kill-Slash Cut-In Overlay -->
-      <div id="kill-slash-overlay" class="hidden fixed inset-0 z-50 max-w-md md:max-w-5xl mx-auto bg-black/80 backdrop-blur-[2px] flex items-center justify-center overflow-hidden cursor-pointer select-none">
-        <div class="relative w-full max-w-lg px-4 py-8 flex items-center justify-between gap-3">
-          <!-- Attacker Anime Card -->
-          <div class="anim-attacker-lunge relative z-10 w-36 sm:w-44 rounded-xl border-4 border-cyan-300 bg-indigo-950 shadow-[0_0_30px_rgba(34,211,238,0.75)] overflow-hidden">
-            <div class="aspect-square w-full overflow-hidden">
-              <img id="slash-attacker-img" src="/assets/pieces/queen.jpg" alt="" class="w-full h-full object-cover" />
+      <!-- Anime Kill-Slash Cut-In Overlay (Full-Body Vertical Battle Cards) -->
+      <div id="kill-slash-overlay" class="hidden fixed inset-0 z-50 max-w-md md:max-w-5xl mx-auto bg-black/85 backdrop-blur-[3px] flex items-center justify-center overflow-hidden cursor-pointer select-none">
+        <div class="relative w-full max-w-xl px-4 py-6 flex items-center justify-between gap-3">
+          <!-- Attacker Full-Body Battle Card -->
+          <div class="anim-attacker-lunge relative z-10 w-40 sm:w-52 rounded-xl border-4 border-cyan-300 bg-indigo-950 shadow-[0_0_35px_rgba(34,211,238,0.8)] overflow-hidden">
+            <div class="aspect-[3/4] w-full overflow-hidden relative">
+              <img id="slash-attacker-img" src="/assets/slash/queen.jpg" alt="" class="w-full h-full object-cover object-top" />
+              <div class="absolute inset-0 bg-gradient-to-t from-indigo-950/70 via-transparent to-cyan-400/15 pointer-events-none"></div>
             </div>
-            <div class="bg-gradient-to-r from-cyan-500 to-fuchsia-600 px-2 py-1 text-center">
-              <span id="slash-attacker-label" class="text-[11px] font-black uppercase tracking-widest text-white">SLASH!</span>
+            <div class="bg-gradient-to-r from-cyan-500 to-fuchsia-600 px-2 py-1.5 text-center">
+              <span id="slash-attacker-label" class="text-xs font-black uppercase tracking-widest text-white">SLASH!</span>
             </div>
           </div>
 
           <!-- Center Diagonal Blade Slash -->
-          <div class="anim-blade-slash pointer-events-none absolute inset-x-[-20%] top-1/2 -translate-y-1/2 h-4 z-30 bg-gradient-to-r from-transparent via-white to-cyan-300 shadow-[0_0_28px_#fff,0_0_45px_#ec4899]"></div>
+          <div class="anim-blade-slash pointer-events-none absolute inset-x-[-20%] top-1/2 -translate-y-1/2 h-5 z-30 bg-gradient-to-r from-transparent via-white to-cyan-300 shadow-[0_0_32px_#fff,0_0_55px_#ec4899]"></div>
 
-          <!-- Victim Anime Card -->
-          <div class="anim-victim-shatter relative z-10 w-36 sm:w-44 rounded-xl border-4 border-rose-500 bg-zinc-950 shadow-[0_0_28px_rgba(244,63,94,0.7)] overflow-hidden">
-            <div class="aspect-square w-full overflow-hidden relative">
-              <img id="slash-victim-img" src="/assets/pieces/pawn.jpg" alt="" class="w-full h-full object-cover" />
-              <div class="absolute inset-0 bg-gradient-to-br from-transparent via-rose-500/70 to-transparent rotate-[-26deg] scale-150 h-2 top-1/2"></div>
+          <!-- Victim Full-Body Battle Card -->
+          <div class="anim-victim-shatter relative z-10 w-40 sm:w-52 rounded-xl border-4 border-rose-500 bg-zinc-950 shadow-[0_0_30px_rgba(244,63,94,0.75)] overflow-hidden">
+            <div class="aspect-[3/4] w-full overflow-hidden relative">
+              <img id="slash-victim-img" src="/assets/pieces/pawn.jpg" alt="" class="w-full h-full object-cover object-top" />
+              <div class="absolute inset-0 bg-gradient-to-br from-transparent via-rose-500/80 to-transparent rotate-[-26deg] scale-150 h-2.5 top-1/2"></div>
             </div>
-            <div class="bg-rose-700 px-2 py-1 text-center">
-              <span id="slash-victim-label" class="text-[11px] font-black uppercase tracking-widest text-white">ELIMINATED</span>
+            <div class="bg-rose-700 px-2 py-1.5 text-center">
+              <span id="slash-victim-label" class="text-xs font-black uppercase tracking-widest text-white">ELIMINATED</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Dramatic Defection / Betrayal Cut-In Overlay -->
+      <div id="defection-overlay" class="hidden fixed inset-0 z-50 max-w-md md:max-w-5xl mx-auto bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer select-none overflow-hidden">
+        <div class="relative flex flex-col items-center text-center max-w-xs w-full">
+          <div class="anim-defection-wave absolute w-56 h-56 rounded-full border-4 border-fuchsia-500/80 pointer-events-none"></div>
+          <div id="defect-badge" class="mb-3 px-4 py-1 bg-rose-600 text-white text-xs font-black uppercase tracking-widest -skew-x-12 border-2 border-white shadow-lg">
+            PENGKHIANATAN!
+          </div>
+          <div id="defect-card" class="anim-defection-flip w-44 rounded-2xl border-4 border-fuchsia-400 bg-indigo-950 shadow-[0_0_36px_rgba(217,70,239,0.8)] overflow-hidden">
+            <div class="aspect-[3/4] w-full overflow-hidden relative">
+              <img id="defect-img" src="/assets/pieces/pawn.jpg" alt="" class="w-full h-full object-cover object-top" />
+              <div id="defect-aura" class="absolute inset-0 bg-gradient-to-t from-rose-600/50 via-transparent to-cyan-400/20"></div>
+            </div>
+            <div id="defect-side-bar" class="bg-gradient-to-r from-rose-600 to-fuchsia-600 px-2 py-1.5 text-xs font-black uppercase tracking-wider text-white">
+              MEMBELOT!
+            </div>
+          </div>
+          <p id="defect-desc" class="mt-4 text-sm font-black text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
+            Bidak berpindah pihak!
+          </p>
+          <span class="mt-1 text-[10px] font-bold uppercase tracking-widest text-zinc-400">Ketuk layar untuk lanjut</span>
         </div>
       </div>
 
