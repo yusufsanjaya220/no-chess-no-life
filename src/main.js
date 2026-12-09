@@ -158,14 +158,23 @@ async function loadLobbyRooms() {
             <div class="text-[11px] font-mono text-fuchsia-400">Kode: ${r.room_code || '------'}</div>
           </div>
         </div>
-        <button
-          type="button"
-          data-join-id="${r.id}"
-          ${isOwn ? 'disabled' : ''}
-          class="join-lobby-btn shrink-0 px-3 py-1.5 rounded bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 disabled:from-zinc-800 disabled:to-zinc-800 disabled:text-zinc-500 text-white text-[11px] font-black uppercase"
-        >
-          ${isOwn ? 'Milikmu' : 'Lawan!'}
-        </button>
+        ${
+          isOwn
+            ? `<button
+                type="button"
+                data-delete-id="${r.id}"
+                class="delete-lobby-btn shrink-0 px-3 py-1.5 rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-black uppercase"
+              >
+                Hapus
+              </button>`
+            : `<button
+                type="button"
+                data-join-id="${r.id}"
+                class="join-lobby-btn shrink-0 px-3 py-1.5 rounded bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white text-[11px] font-black uppercase"
+              >
+                Lawan!
+              </button>`
+        }
       </div>`;
     })
     .join('');
@@ -174,6 +183,17 @@ async function loadLobbyRooms() {
     btn.addEventListener('click', () => {
       const id = btn.dataset.joinId;
       if (id) handleJoinRoom({ matchId: id });
+    });
+  });
+
+  document.querySelectorAll('.delete-lobby-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.deleteId;
+      if (!id) return;
+      btn.disabled = true;
+      btn.textContent = '...';
+      await deleteMatchRecord(id);
+      await loadLobbyRooms();
     });
   });
 }
@@ -997,6 +1017,13 @@ document.getElementById('btn-copy-room').addEventListener('click', () => {
       document.getElementById('btn-copy-room').textContent = 'Salin';
     }, 1500);
   }
+});
+document.getElementById('btn-delete-room').addEventListener('click', async () => {
+  if (state.matchId) {
+    await deleteMatchRecord(state.matchId);
+    state.matchId = null;
+  }
+  showDashboard();
 });
 roomCodeBadge.addEventListener('click', () => {
   if (state.roomCode && navigator.clipboard) {

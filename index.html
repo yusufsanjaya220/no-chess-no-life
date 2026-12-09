@@ -207,13 +207,22 @@
             Bagikan kode room <span id="waiting-room-code" class="font-mono font-black text-cyan-300 bg-[#070312] px-1.5 py-0.5 rounded border border-cyan-500/40">------</span> ke teman Anda.
           </div>
         </div>
-        <button
-          id="btn-copy-room"
-          type="button"
-          class="shrink-0 px-3 py-1.5 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black uppercase"
-        >
-          Salin
-        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            id="btn-copy-room"
+            type="button"
+            class="px-3 py-1.5 rounded bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-black uppercase"
+          >
+            Salin
+          </button>
+          <button
+            id="btn-delete-room"
+            type="button"
+            class="px-3 py-1.5 rounded bg-rose-700 hover:bg-rose-600 text-white text-xs font-black uppercase"
+          >
+            Hapus
+          </button>
+        </div>
       </div>
 
       <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[1fr_360px] lg:grid-cols-[1fr_400px] md:gap-4 md:p-4 overflow-hidden">
