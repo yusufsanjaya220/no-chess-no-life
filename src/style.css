@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* GPU-accelerated Persona Cut-In Strip (280ms) */
+@keyframes cutInSlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(-110%, 14px, 0) scale(1.06);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(2%, -2px, 0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dialoguePop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.persona-cutin-strip {
+  clip-path: polygon(0 12%, 100% 0%, 100% 88%, 0% 100%);
+  animation: cutInSlide 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.persona-dialogue-enter {
+  animation: dialoguePop 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.persona-dialogue-box {
+  clip-path: polygon(1% 0%, 100% 3%, 99% 100%, 0% 97%);
+}
+
+/* Virtual Keyboard Adaptation: ONLY active on mobile/touch viewports */
+@media (max-width: 767px) {
+  body.keyboard-open #piece-hud {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  body.keyboard-open #board-stage {
+    padding-top: 0.15rem;
+    padding-bottom: 0.15rem;
+  }
+
+  body.keyboard-open #chessboard {
+    max-width: 230px;
+  }
+}

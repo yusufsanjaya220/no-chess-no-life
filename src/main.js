@@ -1,0 +1,1030 @@
+import './style.css';
+import { Chess } from 'chess.js';
+import {
+  createInitialPieceTracker,
+  syncTrackerAfterMove,
+  getMoraleStatus
+} from './engine/pieces.js';
+import {
+  evaluateCommandWithAI,
+  resolveFinalMove,
+  applyStatDeltas
+} from './engine/aiAdapter.js';
+import { chooseOpponentMove } from './engine/opponentAi.js';
+import {
+  playerId,
+  getCommanderName,
+  setCommanderName,
+  createMatchRecord,
+  createOnlineRoom,
+  fetchPublicWaitingRooms,
+  joinOnlineRoom,
+  syncMatchTurn,
+  deleteMatchRecord,
+  subscribeToLobby,
+  subscribeToMatch,
+  isSupabaseConfigured
+} from './lib/supabase.js';
+import { getChessPieceSvg, getPersonaPortraitSvg } from './ui/portraits.js';
+import { audioHaptics } from './ui/audioHaptics.js';
+
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+
+const state = {
+  chess: new Chess(),
+  tracker: null,
+  mode: 'ai', // 'ai' | 'online'
+  myColor: 'w',
+  matchId: null,
+  roomCode: null,
+  matchStatus: 'active', // 'waiting' | 'active' | 'finished'
+  hostName: 'Komandan Putih',
+  guestName: 'Lawan',
+  turnCount: 0,
+  selectedSquare: null,
+  legalMoves: [],
+  pendingMove: null,
+  pendingPromoTarget: null,
+  activeQuickTag: null,
+  isBusy: false,
+  turnLogs: [],
+  unsubLobby: null,
+  unsubMatch: null,
+  settings: {
+    autoContinue: true,
+    sound: true,
+    haptics: true,
+    geminiApiKey: localStorage.getItem('ncnl_gemini_key') || ''
+  }
+};
+
+// Views
+const dashboardView = document.getElementById('dashboard-view');
+const gameView = document.getElementById('game-view');
+
+// Dashboard DOM
+const dashCommanderInput = document.getElementById('dash-commander-name');
+const dashRoomPublic = document.getElementById('dash-room-public');
+const dashJoinCodeInput = document.getElementById('dash-join-code');
+const dashErrorMsg = document.getElementById('dash-error-msg');
+const lobbyRoomList = document.getElementById('lobby-room-list');
+const dashRealtimeBadge = document.getElementById('dash-realtime-badge');
+
+// Game DOM
+const boardEl = document.getElementById('chessboard');
+const hudTurnLabel = document.getElementById('hud-turn-label');
+const roomCodeBadge = document.getElementById('room-code-badge');
+const supabaseBadge = document.getElementById('supabase-badge');
+const waitingBanner = document.getElementById('waiting-opponent-banner');
+const waitingRoomCodeEl = document.getElementById('waiting-room-code');
+const playersMatchBar = document.getElementById('players-match-bar');
+const hudPortrait = document.getElementById('hud-portrait');
+const hudPieceName = document.getElementById('hud-piece-name');
+const hudPieceStatus = document.getElementById('hud-piece-status');
+const hudPieceArchetype = document.getElementById('hud-piece-archetype');
+const hudStats = document.getElementById('hud-stats');
+const hudMoraleVal = document.getElementById('hud-morale-val');
+const hudLoyaltyVal = document.getElementById('hud-loyalty-val');
+const movePreviewLabel = document.getElementById('move-preview-label');
+const promptForm = document.getElementById('prompt-form');
+const promptInput = document.getElementById('prompt-input');
+const promptCounter = document.getElementById('prompt-counter');
+const btnSend = document.getElementById('btn-send');
+
+// Persona Overlay DOM
+const personaOverlay = document.getElementById('persona-overlay');
+const cutinStrip = document.getElementById('cutin-strip');
+const cutinEventBadge = document.getElementById('cutin-event-badge');
+const cutinPieceTitle = document.getElementById('cutin-piece-title');
+const cutinEmotionLabel = document.getElementById('cutin-emotion-label');
+const cutinPortrait = document.getElementById('cutin-portrait');
+const dlgNameplate = document.getElementById('dlg-nameplate');
+const dlgArchetype = document.getElementById('dlg-archetype');
+const dlgMoraleDelta = document.getElementById('dlg-morale-delta');
+const dlgLoyaltyDelta = document.getElementById('dlg-loyalty-delta');
+const dlgText = document.getElementById('dlg-text');
+const dlgEventDetail = document.getElementById('dlg-event-detail');
+const dlgHint = document.getElementById('dlg-hint');
+const dlgSource = document.getElementById('dlg-source');
+
+// Modals & Logs
+const promoModal = document.getElementById('promo-modal');
+const settingsModal = document.getElementById('settings-modal');
+const historyModal = document.getElementById('history-modal');
+const turnLogList = document.getElementById('turn-log-list');
+const desktopLogFeed = document.getElementById('desktop-log-feed');
+
+function showDashError(msg) {
+  if (!msg) {
+    dashErrorMsg.classList.add('hidden');
+    dashErrorMsg.textContent = '';
+    return;
+  }
+  dashErrorMsg.textContent = msg;
+  dashErrorMsg.classList.remove('hidden');
+}
+
+async function loadLobbyRooms() {
+  if (!isSupabaseConfigured) {
+    dashRealtimeBadge.textContent = 'Offline';
+    lobbyRoomList.innerHTML =
+      '<div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-500">Supabase belum dikonfigurasi. Gunakan mode Solo vs AI.</div>';
+    return;
+  }
+
+  const rooms = await fetchPublicWaitingRooms();
+  if (rooms.length === 0) {
+    lobbyRoomList.innerHTML =
+      '<div class="col-span-full p-4 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 text-center">Belum ada room publik yang menunggu. Klik <strong>+ Buat Room Online</strong> untuk memulai!</div>';
+    return;
+  }
+
+  lobbyRoomList.innerHTML = rooms
+    .map((r) => {
+      const isOwn = r.host_player_id === playerId;
+      return `
+      <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-xs font-black text-white truncate">${r.host_name || 'Komandan'}</div>
+          <div class="text-[11px] font-mono text-rose-400">Kode: ${r.room_code || '------'}</div>
+        </div>
+        <button
+          type="button"
+          data-join-id="${r.id}"
+          ${isOwn ? 'disabled' : ''}
+          class="join-lobby-btn shrink-0 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-[11px] font-black uppercase"
+        >
+          ${isOwn ? 'Milikmu' : 'Lawan!'}
+        </button>
+      </div>`;
+    })
+    .join('');
+
+  document.querySelectorAll('.join-lobby-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.joinId;
+      if (id) handleJoinRoom({ matchId: id });
+    });
+  });
+}
+
+async function showDashboard() {
+  if (state.mode === 'online' && state.matchStatus === 'waiting' && state.matchId) {
+    await deleteMatchRecord(state.matchId);
+  }
+  state.unsubMatch?.();
+  state.unsubMatch = null;
+  state.matchId = null;
+
+  gameView.classList.add('hidden');
+  dashboardView.classList.remove('hidden');
+  showDashError('');
+
+  dashCommanderInput.value = getCommanderName();
+  await loadLobbyRooms();
+
+  state.unsubLobby?.();
+  state.unsubLobby = subscribeToLobby(() => {
+    loadLobbyRooms();
+  });
+}
+
+function enterGameView() {
+  state.unsubLobby?.();
+  state.unsubLobby = null;
+  dashboardView.classList.add('hidden');
+  gameView.classList.remove('hidden');
+}
+
+function resetGameState({ mode, myColor, matchId = null, roomCode = null, status = 'active', hostName, guestName }) {
+  state.chess = new Chess();
+  state.mode = mode;
+  state.myColor = myColor;
+  state.tracker = createInitialPieceTracker(state.chess, myColor);
+  state.matchId = matchId;
+  state.roomCode = roomCode;
+  state.matchStatus = status;
+  state.hostName = hostName || 'Komandan Putih';
+  state.guestName = guestName || (mode === 'ai' ? 'AI Taktis' : 'Menunggu...');
+  state.turnCount = 0;
+  state.selectedSquare = null;
+  state.legalMoves = [];
+  state.pendingMove = null;
+  state.activeQuickTag = null;
+  state.turnLogs = [];
+  state.isBusy = false;
+
+  promptInput.value = '';
+  updatePromptCounter();
+  updateMovePreview();
+  updatePieceHud(null);
+  renderDesktopLogFeed();
+  updateMatchMetaUi();
+  renderBoard();
+  updateTurnHud();
+}
+
+function updateMatchMetaUi() {
+  if (state.mode === 'online' && state.roomCode) {
+    roomCodeBadge.textContent = `ROOM ${state.roomCode}`;
+    roomCodeBadge.classList.remove('hidden');
+  } else {
+    roomCodeBadge.classList.add('hidden');
+  }
+
+  if (state.mode === 'online' && state.matchStatus === 'waiting') {
+    waitingRoomCodeEl.textContent = state.roomCode || '------';
+    waitingBanner.classList.remove('hidden');
+  } else {
+    waitingBanner.classList.add('hidden');
+  }
+
+  if (playersMatchBar) {
+    playersMatchBar.innerHTML = `
+      <span class="text-zinc-200">⬜ ${state.hostName}</span>
+      <span class="text-rose-400 font-black">VS</span>
+      <span class="text-zinc-200">⬛ ${state.guestName}</span>
+    `;
+  }
+}
+
+function subscribeActiveOnlineMatch(matchId) {
+  state.unsubMatch?.();
+  state.unsubMatch = subscribeToMatch(matchId, {
+    onMatchUpdate: (updated) => {
+      if (!updated) {
+        // Match deleted (finished or closed)
+        return;
+      }
+      if (state.matchStatus === 'waiting' && updated.status === 'active') {
+        state.matchStatus = 'active';
+        state.guestName = updated.guest_name || 'Lawan Online';
+        audioHaptics.playSelect();
+        updateMatchMetaUi();
+        updateTurnHud();
+      }
+    },
+    onTurnInsert: async (turnRow) => {
+      if (!turnRow || turnRow.player_id === playerId) return;
+      if (turnRow.turn_number <= state.turnCount) return;
+
+      // Apply opponent's move via FEN
+      state.chess.load(turnRow.fen_after);
+      state.turnCount = turnRow.turn_number;
+
+      // Sync our own piece tracker if opponent captured one of our pieces
+      for (const [sq, piece] of state.tracker.bySquare.entries()) {
+        const boardPiece = state.chess.get(sq);
+        if (!boardPiece || boardPiece.color !== state.myColor) {
+          piece.captured = true;
+          state.tracker.bySquare.delete(sq);
+        }
+      }
+
+      audioHaptics.playMove(false);
+      if (state.chess.inCheck()) {
+        audioHaptics.vibrateDoubleAlert();
+      }
+
+      const oppLabel = state.myColor === 'w' ? state.guestName : state.hostName;
+      state.turnLogs.unshift({
+        turn: turnRow.turn_number,
+        actor: oppLabel,
+        move: turnRow.executed_move || 'MUTINY',
+        prompt: turnRow.player_prompt || turnRow.quick_tag || '-',
+        reply: turnRow.piece_reply || '',
+        event: turnRow.triggered_event || 'NONE'
+      });
+
+      renderDesktopLogFeed();
+      renderBoard();
+      updateTurnHud();
+
+      if (state.chess.isGameOver() && state.matchId) {
+        state.matchStatus = 'finished';
+        const deleted = await deleteMatchRecord(state.matchId);
+        if (deleted) {
+          state.matchId = null;
+          supabaseBadge.textContent = 'DB Cleared';
+        }
+      }
+    }
+  });
+}
+
+async function startSoloAiMatch() {
+  enterGameView();
+  const hostName = setCommanderName(dashCommanderInput.value);
+  resetGameState({
+    mode: 'ai',
+    myColor: 'w',
+    status: 'active',
+    hostName,
+    guestName: 'AI Taktis'
+  });
+
+  if (isSupabaseConfigured) {
+    supabaseBadge.textContent = 'DB Sync...';
+    const match = await createMatchRecord({
+      fen: state.chess.fen(),
+      playerColor: 'w',
+      pieceStates: state.tracker.allPieces
+    });
+    if (match) {
+      state.matchId = match.id;
+      supabaseBadge.textContent = 'Supabase OK';
+      supabaseBadge.className = 'text-[10px] md:text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono';
+    } else {
+      supabaseBadge.textContent = 'Offline Mode';
+    }
+  } else {
+    supabaseBadge.textContent = 'Local Only';
+  }
+}
+
+async function handleCreateOnlineRoom() {
+  showDashError('');
+  const hostName = setCommanderName(dashCommanderInput.value);
+  const isPublic = dashRoomPublic.checked;
+
+  const tempChess = new Chess();
+  const tracker = createInitialPieceTracker(tempChess, 'w');
+  const { match, error } = await createOnlineRoom({
+    fen: tempChess.fen(),
+    hostName,
+    isPublic,
+    pieceStates: tracker.allPieces
+  });
+
+  if (error || !match) {
+    showDashError(error || 'Gagal membuat room online.');
+    return;
+  }
+
+  enterGameView();
+  resetGameState({
+    mode: 'online',
+    myColor: 'w',
+    matchId: match.id,
+    roomCode: match.room_code,
+    status: 'waiting',
+    hostName,
+    guestName: 'Menunggu...'
+  });
+  supabaseBadge.textContent = 'Realtime OK';
+  supabaseBadge.className = 'text-[10px] md:text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono';
+  subscribeActiveOnlineMatch(match.id);
+}
+
+async function handleJoinRoom({ roomCode, matchId }) {
+  showDashError('');
+  const guestName = setCommanderName(dashCommanderInput.value);
+  const tempChess = new Chess();
+  const tracker = createInitialPieceTracker(tempChess, 'b');
+
+  const { match, error } = await joinOnlineRoom({
+    roomCode,
+    matchId,
+    guestName,
+    pieceStates: tracker.allPieces
+  });
+
+  if (error || !match) {
+    showDashError(error || 'Gagal bergabung ke room.');
+    return;
+  }
+
+  enterGameView();
+  resetGameState({
+    mode: 'online',
+    myColor: 'b',
+    matchId: match.id,
+    roomCode: match.room_code,
+    status: 'active',
+    hostName: match.host_name || 'Komandan Putih',
+    guestName
+  });
+  supabaseBadge.textContent = 'Realtime OK';
+  supabaseBadge.className = 'text-[10px] md:text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono';
+  subscribeActiveOnlineMatch(match.id);
+}
+
+function getGameStatusString() {
+  if (state.chess.isCheckmate()) {
+    return state.chess.turn() === 'w' ? 'black_win' : 'white_win';
+  }
+  if (state.chess.isDraw() || state.chess.isStalemate() || state.chess.isThreefoldRepetition() || state.chess.isInsufficientMaterial()) {
+    return 'draw';
+  }
+  return 'active';
+}
+
+function updateTurnHud() {
+  if (state.mode === 'online' && state.matchStatus === 'waiting') {
+    hudTurnLabel.textContent = 'Menunggu lawan bergabung di Lobby...';
+    hudTurnLabel.className = 'text-[11px] font-bold text-amber-400 mt-0.5';
+    return;
+  }
+
+  if (state.chess.isCheckmate()) {
+    const winner = state.chess.turn() === 'w' ? 'Hitam Menang (Skakmat!)' : 'Putih Menang (Skakmat!)';
+    hudTurnLabel.textContent = winner;
+    hudTurnLabel.className = 'text-[11px] font-black text-rose-400 mt-0.5';
+    return;
+  }
+  if (state.chess.isDraw()) {
+    hudTurnLabel.textContent = 'Permainan Seri (Draw)';
+    hudTurnLabel.className = 'text-[11px] font-black text-amber-400 mt-0.5';
+    return;
+  }
+
+  const isMyTurn = state.chess.turn() === state.myColor;
+  const colorLabel = state.myColor === 'w' ? 'Putih' : 'Hitam';
+
+  if (isMyTurn) {
+    hudTurnLabel.textContent = state.chess.inCheck()
+      ? `SKAK! Giliran Anda (${colorLabel}) • Lindungi Raja!`
+      : `Giliran Anda (${colorLabel}) • Ketuk bidak`;
+    hudTurnLabel.className = state.chess.inCheck()
+      ? 'text-[11px] font-black text-rose-400 mt-0.5 animate-pulse'
+      : 'text-[11px] font-semibold text-emerald-400 mt-0.5';
+  } else {
+    hudTurnLabel.textContent = state.mode === 'online'
+      ? 'Menunggu langkah lawan...'
+      : 'Giliran AI berpikir...';
+    hudTurnLabel.className = 'text-[11px] font-semibold text-sky-400 mt-0.5';
+  }
+}
+
+function updatePieceHud(piece) {
+  if (!piece) {
+    hudPortrait.innerHTML = '<span class="text-zinc-500 text-xs font-bold">?</span>';
+    hudPieceName.textContent = state.myColor === 'w' ? 'Pilih Bidak Putih' : 'Pilih Bidak Hitam';
+    hudPieceStatus.classList.add('hidden');
+    hudPieceArchetype.textContent = 'Tap-to-Select bidak lalu ketuk petak tujuan';
+    hudStats.classList.add('hidden');
+    return;
+  }
+
+  const status = getMoraleStatus(piece.morale);
+  const emotion = piece.morale > 75 ? 'CONFIDENT' : piece.morale < 30 ? 'PANICKED' : 'NORMAL';
+  hudPortrait.innerHTML = getPersonaPortraitSvg(piece.type, emotion);
+  hudPieceName.textContent = piece.name;
+  hudPieceArchetype.textContent = piece.negotiationTurnsLeft > 0
+    ? `${piece.archetype} • Kontrak (${piece.negotiationTurnsLeft} giliran)`
+    : piece.archetype;
+
+  hudPieceStatus.textContent = status;
+  hudPieceStatus.classList.remove('hidden', 'bg-amber-500/20', 'text-amber-300', 'bg-zinc-800', 'text-zinc-300', 'bg-sky-500/20', 'text-sky-300');
+  if (status === 'Inspired') {
+    hudPieceStatus.classList.add('bg-amber-500/20', 'text-amber-300');
+  } else if (status === 'Hesitant') {
+    hudPieceStatus.classList.add('bg-sky-500/20', 'text-sky-300');
+  } else {
+    hudPieceStatus.classList.add('bg-zinc-800', 'text-zinc-300');
+  }
+
+  hudMoraleVal.textContent = String(piece.morale);
+  hudLoyaltyVal.textContent = String(piece.loyalty);
+  hudStats.classList.remove('hidden');
+}
+
+function updateMovePreview() {
+  if (!state.pendingMove) {
+    movePreviewLabel.innerHTML = 'Langkah: <span class="text-zinc-500">Belum dipilih</span>';
+    btnSend.disabled = true;
+    return;
+  }
+  movePreviewLabel.innerHTML = `Langkah: <span class="text-rose-400 font-black">${state.pendingMove.from} → ${state.pendingMove.to} (${state.pendingMove.san})</span>`;
+  btnSend.disabled = state.isBusy;
+}
+
+function updatePromptCounter() {
+  promptCounter.textContent = `${promptInput.value.length}/200`;
+}
+
+function renderBoard() {
+  const board = state.chess.board();
+  const legalTargetMap = new Map(state.legalMoves.map((m) => [m.to, m]));
+  const lastMove = state.chess.history({ verbose: true }).slice(-1)[0];
+  const isFlipped = state.myColor === 'b';
+
+  boardEl.innerHTML = '';
+
+  const rowOrder = isFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const colOrder = isFlipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+
+  for (const r of rowOrder) {
+    for (const c of colOrder) {
+      const square = `${FILES[c]}${8 - r}`;
+      const isLight = (r + c) % 2 === 0;
+      const cell = board[r][c];
+      const isSelected = state.selectedSquare === square;
+      const legalTarget = legalTargetMap.get(square);
+      const isPendingTarget = state.pendingMove?.to === square;
+      const isLastMove = lastMove && (lastMove.from === square || lastMove.to === square);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.square = square;
+      btn.setAttribute('aria-label', `Petak ${square}`);
+
+      let bgClass = isLight ? 'bg-zinc-300' : 'bg-zinc-700';
+      if (isLastMove) bgClass = isLight ? 'bg-amber-200/80' : 'bg-amber-900/60';
+      if (isSelected) bgClass = 'bg-rose-500/80 ring-2 ring-inset ring-white';
+      if (isPendingTarget) bgClass = 'bg-emerald-500/80 ring-2 ring-inset ring-white';
+
+      btn.className = `relative w-full h-full flex items-center justify-center p-1 transition-colors ${bgClass} active:brightness-110`;
+
+      if (cell) {
+        const pieceWrap = document.createElement('div');
+        pieceWrap.className = 'w-full h-full pointer-events-none';
+        pieceWrap.innerHTML = getChessPieceSvg(cell.type, cell.color);
+        btn.appendChild(pieceWrap);
+      }
+
+      if (legalTarget && !isPendingTarget) {
+        const marker = document.createElement('span');
+        marker.className = legalTarget.captured
+          ? 'absolute inset-1 rounded-full border-[3px] border-rose-500 pointer-events-none'
+          : 'w-3 h-3 rounded-full bg-rose-600/85 ring-2 ring-white/70 pointer-events-none';
+        btn.appendChild(marker);
+      }
+
+      btn.addEventListener('click', () => handleSquareTap(square));
+      boardEl.appendChild(btn);
+    }
+  }
+}
+
+function handleSquareTap(square) {
+  if (
+    state.isBusy ||
+    state.matchStatus !== 'active' ||
+    state.chess.isGameOver() ||
+    state.chess.turn() !== state.myColor
+  ) {
+    return;
+  }
+
+  const pieceAtSquare = state.chess.get(square);
+
+  const matchingMoves = state.legalMoves.filter((m) => m.to === square);
+  if (state.selectedSquare && matchingMoves.length > 0) {
+    if (matchingMoves.some((m) => m.promotion)) {
+      state.pendingPromoTarget = square;
+      promoModal.classList.remove('hidden');
+      return;
+    }
+    selectPendingMove(matchingMoves[0]);
+    return;
+  }
+
+  if (pieceAtSquare && pieceAtSquare.color === state.myColor) {
+    state.selectedSquare = square;
+    state.legalMoves = state.chess.moves({ square, verbose: true });
+    state.pendingMove = null;
+    audioHaptics.vibrateSelect();
+    audioHaptics.playSelect();
+
+    const profile = state.tracker.bySquare.get(square);
+    updatePieceHud(profile);
+    updateMovePreview();
+    renderBoard();
+    return;
+  }
+
+  state.selectedSquare = null;
+  state.legalMoves = [];
+  state.pendingMove = null;
+  updateMovePreview();
+  updatePieceHud(null);
+  renderBoard();
+}
+
+function selectPendingMove(move) {
+  state.pendingMove = move;
+  audioHaptics.vibrateSelect();
+  audioHaptics.playSelect();
+  updateMovePreview();
+  renderBoard();
+}
+
+function applyCutInTheme(piece, aiResult) {
+  cutinStrip.className =
+    'persona-cutin-strip relative h-32 w-full flex items-center justify-between px-4 border-y-4 border-white shadow-2xl';
+
+  if (aiResult.triggered_event === 'BETRAYAL' || aiResult.emotion_state === 'ANGRY' || aiResult.emotion_state === 'DEFIANT') {
+    cutinStrip.classList.add('bg-gradient-to-r', 'from-rose-950', 'via-red-700', 'to-rose-500');
+  } else if (aiResult.emotion_state === 'PANICKED' || piece.morale < 30) {
+    cutinStrip.classList.add('bg-gradient-to-r', 'from-slate-950', 'via-sky-900', 'to-cyan-600');
+  } else if (aiResult.emotion_state === 'CONFIDENT' || piece.morale > 75) {
+    cutinStrip.classList.add('bg-gradient-to-r', 'from-amber-950', 'via-amber-600', 'to-yellow-400');
+  } else {
+    cutinStrip.classList.add('bg-gradient-to-r', 'from-zinc-950', 'via-zinc-800', 'to-rose-700');
+  }
+}
+
+function playPersonaDialogueSequence({ piece, aiResult, source }) {
+  return new Promise((resolve) => {
+    applyCutInTheme(piece, aiResult);
+
+    cutinEventBadge.textContent =
+      aiResult.triggered_event !== 'NONE' ? aiResult.triggered_event : 'TACTICAL ORDER';
+    cutinPieceTitle.textContent = piece.name;
+    cutinEmotionLabel.textContent = `${aiResult.emotion_state} • ${aiResult.cut_in_intensity}`;
+    cutinPortrait.innerHTML = getPersonaPortraitSvg(piece.type, aiResult.emotion_state);
+
+    dlgNameplate.textContent = piece.name;
+    dlgArchetype.textContent = piece.archetype;
+
+    const mSign = aiResult.morale_delta >= 0 ? '+' : '';
+    const lSign = aiResult.loyalty_delta >= 0 ? '+' : '';
+    dlgMoraleDelta.textContent = `M ${mSign}${aiResult.morale_delta}`;
+    dlgLoyaltyDelta.textContent = `L ${lSign}${aiResult.loyalty_delta}`;
+
+    if (aiResult.event_detail) {
+      dlgEventDetail.textContent = aiResult.event_detail;
+      dlgEventDetail.classList.remove('hidden');
+    } else {
+      dlgEventDetail.classList.add('hidden');
+    }
+
+    dlgSource.textContent = source;
+    dlgText.textContent = '';
+    personaOverlay.classList.remove('hidden');
+
+    if (aiResult.triggered_event === 'BETRAYAL') {
+      audioHaptics.vibrateDoubleAlert();
+      audioHaptics.playBetrayalAlarm();
+    } else {
+      audioHaptics.vibrateCutIn();
+      audioHaptics.playCutInSlash(aiResult.cut_in_intensity);
+    }
+
+    const fullText = aiResult.piece_reply;
+    let charIdx = 0;
+    let isTypingDone = false;
+    let autoTimer = null;
+
+    const finishTyping = () => {
+      if (isTypingDone) return;
+      isTypingDone = true;
+      clearInterval(typeInterval);
+      dlgText.textContent = fullText;
+      dlgHint.textContent = state.settings.autoContinue
+        ? 'Auto-Continue aktif (1.5 dtk) • Ketuk untuk langsung jalan'
+        : 'Ketuk layar untuk eksekusi langkah';
+
+      if (state.settings.autoContinue) {
+        autoTimer = setTimeout(closeSequence, 1500);
+      }
+    };
+
+    const closeSequence = () => {
+      clearInterval(typeInterval);
+      clearTimeout(autoTimer);
+      personaOverlay.removeEventListener('click', onOverlayTap);
+      personaOverlay.classList.add('hidden');
+      resolve();
+    };
+
+    const onOverlayTap = () => {
+      if (!isTypingDone) {
+        finishTyping();
+      } else {
+        closeSequence();
+      }
+    };
+
+    personaOverlay.addEventListener('click', onOverlayTap);
+
+    const typeInterval = setInterval(() => {
+      if (charIdx < fullText.length) {
+        dlgText.textContent += fullText[charIdx];
+        if (charIdx % 2 === 0) audioHaptics.playTypewriterTick();
+        charIdx++;
+      } else {
+        finishTyping();
+      }
+    }, 25);
+  });
+}
+
+async function handlePromptSubmit(e) {
+  e.preventDefault();
+  if (state.isBusy || !state.pendingMove || state.matchStatus !== 'active') return;
+
+  const intendedMove = state.pendingMove;
+  const piece = state.tracker.bySquare.get(intendedMove.from);
+  if (!piece) return;
+
+  state.isBusy = true;
+  btnSend.disabled = true;
+
+  const promptText = promptInput.value.trim().slice(0, 200);
+  const quickTag = state.activeQuickTag;
+  const legalMovesForPiece = state.chess.moves({ square: intendedMove.from, verbose: true });
+  const enemyColor = state.myColor === 'w' ? 'b' : 'w';
+  const isDestinationAttacked = state.chess.isAttacked(intendedMove.to, enemyColor);
+
+  promptInput.blur();
+  updateKeyboardState();
+
+  const { result: aiResult, source } = await evaluateCommandWithAI({
+    piece,
+    intendedMove,
+    promptText,
+    quickTag,
+    fen: state.chess.fen(),
+    isCapture: Boolean(intendedMove.captured),
+    isInCheck: state.chess.inCheck(),
+    isDestinationAttacked,
+    legalMovesForPiece,
+    geminiApiKey: state.settings.geminiApiKey
+  });
+
+  await playPersonaDialogueSequence({ piece, aiResult, source });
+
+  applyStatDeltas(piece, aiResult);
+
+  const finalMoveObj = resolveFinalMove(state.chess, intendedMove, aiResult);
+  let executedSan = null;
+
+  if (finalMoveObj) {
+    const moveRes = state.chess.move(finalMoveObj);
+    if (moveRes) {
+      executedSan = moveRes.san;
+      syncTrackerAfterMove(state.tracker, moveRes);
+      audioHaptics.playMove(Boolean(moveRes.captured));
+    }
+  } else {
+    const parts = state.chess.fen().split(' ');
+    parts[1] = enemyColor;
+    parts[3] = '-';
+    state.chess.load(parts.join(' '));
+  }
+
+  state.turnCount += 1;
+  state.selectedSquare = null;
+  state.legalMoves = [];
+  state.pendingMove = null;
+  state.activeQuickTag = null;
+  promptInput.value = '';
+  document.querySelectorAll('.quick-tag').forEach((b) => b.classList.remove('ring-2', 'ring-rose-500'));
+  updatePromptCounter();
+  updateMovePreview();
+  updatePieceHud(piece);
+  renderBoard();
+  updateTurnHud();
+
+  const statusAfterPlayer = getGameStatusString();
+  const myLabel = state.myColor === 'w' ? state.hostName : state.guestName;
+  state.turnLogs.unshift({
+    turn: state.turnCount,
+    actor: myLabel,
+    move: executedSan || 'MUTINY (Dibatalkan)',
+    prompt: promptText || quickTag || '-',
+    reply: aiResult.piece_reply,
+    event: aiResult.triggered_event
+  });
+  renderDesktopLogFeed();
+
+  await syncMatchTurn({
+    matchId: state.matchId,
+    turnNumber: state.turnCount,
+    actor: 'player',
+    pieceKey: piece.key,
+    intendedMove: intendedMove.san,
+    executedMove: executedSan,
+    playerPrompt: promptText,
+    quickTag,
+    aiResult,
+    fenAfter: state.chess.fen(),
+    pgn: state.chess.pgn(),
+    status: statusAfterPlayer,
+    updatedPiece: piece
+  });
+
+  if (state.chess.isGameOver() && state.matchId) {
+    state.matchStatus = 'finished';
+    const deleted = await deleteMatchRecord(state.matchId);
+    if (deleted) {
+      state.matchId = null;
+      supabaseBadge.textContent = 'DB Cleared';
+    }
+  }
+
+  // Solo AI Opponent Turn
+  if (state.mode === 'ai' && !state.chess.isGameOver() && state.chess.turn() === 'b') {
+    await new Promise((r) => setTimeout(r, 420));
+    const oppMove = chooseOpponentMove(state.chess);
+    if (oppMove) {
+      const oppRes = state.chess.move(oppMove);
+      if (oppRes) {
+        syncTrackerAfterMove(state.tracker, oppRes);
+        audioHaptics.playMove(Boolean(oppRes.captured));
+        if (state.chess.inCheck()) {
+          audioHaptics.vibrateDoubleAlert();
+        }
+
+        state.turnCount += 1;
+        state.turnLogs.unshift({
+          turn: state.turnCount,
+          actor: 'AI Lawan',
+          move: oppRes.san,
+          prompt: 'AI Tactical Move',
+          reply: '',
+          event: state.chess.inCheck() ? 'CHECK' : 'NONE'
+        });
+        renderDesktopLogFeed();
+
+        await syncMatchTurn({
+          matchId: state.matchId,
+          turnNumber: state.turnCount,
+          actor: 'ai_opponent',
+          pieceKey: null,
+          intendedMove: oppRes.san,
+          executedMove: oppRes.san,
+          playerPrompt: null,
+          quickTag: null,
+          aiResult: null,
+          fenAfter: state.chess.fen(),
+          pgn: state.chess.pgn(),
+          status: getGameStatusString()
+        });
+
+        if (state.chess.isGameOver() && state.matchId) {
+          state.matchStatus = 'finished';
+          const deleted = await deleteMatchRecord(state.matchId);
+          if (deleted) {
+            state.matchId = null;
+            supabaseBadge.textContent = 'DB Cleared';
+          }
+        }
+      }
+    }
+  }
+
+  renderBoard();
+  updateTurnHud();
+  state.isBusy = false;
+  updateMovePreview();
+}
+
+function renderDesktopLogFeed() {
+  if (!desktopLogFeed) return;
+  if (state.turnLogs.length === 0) {
+    desktopLogFeed.innerHTML =
+      '<p class="text-zinc-500">Pilih bidak dan beri perintah. Hati-hati: tiap bidak punya pikiran sendiri dan bisa menolak perintah berbahaya atau kasar!</p>';
+    return;
+  }
+  desktopLogFeed.innerHTML = state.turnLogs
+    .slice(0, 12)
+    .map(
+      (t) => `
+    <div class="p-2 rounded bg-zinc-950 border border-zinc-800">
+      <div class="flex justify-between font-bold text-zinc-200">
+        <span>#${t.turn} ${t.actor} — ${t.move}</span>
+        <span class="text-rose-400">${t.event !== 'NONE' ? t.event : ''}</span>
+      </div>
+      <div class="text-zinc-400 mt-0.5">Prompt: ${t.prompt}</div>
+      ${t.reply ? `<div class="text-amber-300/90 mt-0.5 italic">${t.reply}</div>` : ''}
+    </div>`
+    )
+    .join('');
+}
+
+// Dashboard Event Listeners
+dashCommanderInput.addEventListener('change', () => {
+  dashCommanderInput.value = setCommanderName(dashCommanderInput.value);
+});
+document.getElementById('btn-create-online').addEventListener('click', handleCreateOnlineRoom);
+document.getElementById('btn-play-ai').addEventListener('click', startSoloAiMatch);
+document.getElementById('btn-refresh-lobby').addEventListener('click', loadLobbyRooms);
+document.getElementById('join-code-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = dashJoinCodeInput.value.trim().toUpperCase();
+  if (code.length < 4) {
+    showDashError('Masukkan kode room yang valid.');
+    return;
+  }
+  handleJoinRoom({ roomCode: code });
+});
+
+// Game Navigation & Room Copy
+document.getElementById('btn-back-lobby').addEventListener('click', showDashboard);
+document.getElementById('btn-copy-room').addEventListener('click', () => {
+  if (state.roomCode && navigator.clipboard) {
+    navigator.clipboard.writeText(state.roomCode);
+    document.getElementById('btn-copy-room').textContent = 'Tersalin!';
+    setTimeout(() => {
+      document.getElementById('btn-copy-room').textContent = 'Salin';
+    }, 1500);
+  }
+});
+roomCodeBadge.addEventListener('click', () => {
+  if (state.roomCode && navigator.clipboard) {
+    navigator.clipboard.writeText(state.roomCode);
+  }
+});
+
+// Prompt & Quick Tags
+promptForm.addEventListener('submit', handlePromptSubmit);
+promptInput.addEventListener('input', updatePromptCounter);
+
+document.querySelectorAll('.quick-tag').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tag = btn.dataset.tag;
+    if (state.activeQuickTag === tag) {
+      state.activeQuickTag = null;
+      btn.classList.remove('ring-2', 'ring-rose-500');
+    } else {
+      state.activeQuickTag = tag;
+      document.querySelectorAll('.quick-tag').forEach((b) => b.classList.remove('ring-2', 'ring-rose-500'));
+      btn.classList.add('ring-2', 'ring-rose-500');
+    }
+    audioHaptics.playSelect();
+  });
+});
+
+// Promotion Modal
+document.querySelectorAll('.promo-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const promo = btn.dataset.promo;
+    const targetMove = state.legalMoves.find(
+      (m) => m.to === state.pendingPromoTarget && m.promotion === promo
+    );
+    promoModal.classList.add('hidden');
+    state.pendingPromoTarget = null;
+    if (targetMove) selectPendingMove(targetMove);
+  });
+});
+
+// Settings Modal
+document.getElementById('btn-settings').addEventListener('click', () => {
+  document.getElementById('opt-autocontinue').checked = state.settings.autoContinue;
+  document.getElementById('opt-sound').checked = state.settings.sound;
+  document.getElementById('opt-haptics').checked = state.settings.haptics;
+  document.getElementById('opt-gemini-key').value = state.settings.geminiApiKey;
+  settingsModal.classList.remove('hidden');
+});
+
+document.getElementById('btn-close-settings').addEventListener('click', () => {
+  state.settings.autoContinue = document.getElementById('opt-autocontinue').checked;
+  state.settings.sound = document.getElementById('opt-sound').checked;
+  state.settings.haptics = document.getElementById('opt-haptics').checked;
+  audioHaptics.soundEnabled = state.settings.sound;
+  audioHaptics.hapticsEnabled = state.settings.haptics;
+
+  const key = document.getElementById('opt-gemini-key').value.trim();
+  state.settings.geminiApiKey = key;
+  localStorage.setItem('ncnl_gemini_key', key);
+  settingsModal.classList.add('hidden');
+});
+
+document.getElementById('btn-new-match').addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  showDashboard();
+});
+
+// History Modal
+document.getElementById('btn-history').addEventListener('click', () => {
+  historyModal.classList.remove('hidden');
+  turnLogList.innerHTML = state.turnLogs.length
+    ? state.turnLogs
+        .map(
+          (t) => `
+      <div class="p-2 rounded bg-zinc-950 border border-zinc-800">
+        <div class="flex justify-between font-bold text-zinc-200">
+          <span>#${t.turn} ${t.actor} — ${t.move}</span>
+          <span class="text-rose-400">${t.event !== 'NONE' ? t.event : ''}</span>
+        </div>
+        <div class="text-zinc-400 mt-0.5">Prompt: ${t.prompt}</div>
+        ${t.reply ? `<div class="text-amber-300/90 mt-0.5 italic">${t.reply}</div>` : ''}
+      </div>`
+        )
+        .join('')
+    : '<p class="text-zinc-500">Belum ada langkah di pertandingan ini.</p>';
+});
+
+document.getElementById('btn-close-history').addEventListener('click', () => {
+  historyModal.classList.add('hidden');
+});
+
+// Android Virtual Keyboard Adaptation (only on mobile/touch viewports when viewport shrinks)
+function updateKeyboardState() {
+  const isMobileViewport = window.innerWidth < 768;
+  const vv = window.visualViewport;
+  const shrunk = vv ? vv.height < window.innerHeight * 0.78 : false;
+  document.body.classList.toggle('keyboard-open', isMobileViewport && shrunk);
+}
+
+promptInput.addEventListener('focus', updateKeyboardState);
+promptInput.addEventListener('blur', () => setTimeout(updateKeyboardState, 120));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', updateKeyboardState);
+}
+
+// Boot on Dashboard
+showDashboard();

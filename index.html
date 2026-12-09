@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="id" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.json" />
+    <title>No Chess No Life — Online Psychological Chess</title>
+  </head>
+  <body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-rose-600 selection:text-white overflow-hidden">
+    <!-- DASHBOARD / ONLINE LOBBY VIEW -->
+    <div id="dashboard-view" class="h-[100dvh] w-full max-w-5xl mx-auto flex flex-col bg-zinc-950 border-x border-zinc-800/80 shadow-2xl overflow-hidden">
+      <header class="shrink-0 px-4 md:px-6 py-3.5 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95">
+        <div class="flex items-center gap-3">
+          <div class="w-3 h-8 bg-rose-600 -skew-x-12 shrink-0"></div>
+          <div>
+            <h1 class="text-base md:text-xl font-black tracking-wider uppercase italic leading-none text-white">
+              No Chess No Life
+            </h1>
+            <p class="text-[11px] md:text-xs font-semibold text-zinc-400 mt-0.5">
+              Online Psychological Tactical Chess • Persona Edition
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="dash-realtime-badge" class="text-[10px] md:text-xs px-2.5 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono">
+            Online
+          </span>
+        </div>
+      </header>
+
+      <main class="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
+        <!-- Commander Profile & Quick Actions -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Profile + Create Room -->
+          <section class="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-black uppercase tracking-widest text-rose-400">
+                Profil Komandan & Buat Room
+              </h2>
+              <span class="text-[10px] font-mono text-zinc-500">PvP Real-time</span>
+            </div>
+
+            <div>
+              <label for="dash-commander-name" class="block text-[11px] font-bold text-zinc-400 mb-1">
+                Nama Komandan
+              </label>
+              <input
+                id="dash-commander-name"
+                type="text"
+                maxlength="24"
+                placeholder="Komandan Sora"
+                class="w-full bg-zinc-950 border border-zinc-700 focus:border-rose-500 rounded-lg px-3 py-2 text-sm text-white outline-none"
+              />
+            </div>
+
+            <label class="flex items-center justify-between text-xs font-semibold text-zinc-300 pt-1">
+              <span>Tampilkan di Lobby Publik</span>
+              <input id="dash-room-public" type="checkbox" checked class="accent-rose-600 w-4 h-4" />
+            </label>
+
+            <div class="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                id="btn-create-online"
+                type="button"
+                class="flex-1 py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-xs uppercase tracking-wider -skew-x-3 active:scale-95 transition"
+              >
+                + Buat Room Online
+              </button>
+              <button
+                id="btn-play-ai"
+                type="button"
+                class="py-2.5 px-4 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 font-black text-xs uppercase tracking-wider active:scale-95 transition"
+              >
+                Solo vs AI
+              </button>
+            </div>
+          </section>
+
+          <!-- Join by Room Code -->
+          <section class="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col justify-between space-y-3">
+            <div>
+              <h2 class="text-xs font-black uppercase tracking-widest text-sky-400 mb-1">
+                Gabung Room Teman
+              </h2>
+              <p class="text-xs text-zinc-400">
+                Masukkan 6 digit kode room dari teman untuk langsung bertarung sebagai pasukan Hitam.
+              </p>
+            </div>
+
+            <form id="join-code-form" class="flex gap-2">
+              <input
+                id="dash-join-code"
+                type="text"
+                maxlength="6"
+                placeholder="KODE6X"
+                class="flex-1 min-w-0 uppercase font-mono tracking-widest text-center bg-zinc-950 border border-zinc-700 focus:border-sky-500 rounded-lg px-3 py-2.5 text-sm text-white outline-none"
+              />
+              <button
+                type="submit"
+                class="shrink-0 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wider active:scale-95 transition"
+              >
+                Gabung
+              </button>
+            </form>
+
+            <p id="dash-error-msg" class="hidden text-xs font-bold text-rose-400"></p>
+          </section>
+        </div>
+
+        <!-- Live Public Lobby List -->
+        <section class="p-4 rounded-xl bg-zinc-900/60 border border-zinc-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-xs font-black uppercase tracking-widest text-amber-400">
+                Lobby Publik Live
+              </h2>
+              <p class="text-[11px] text-zinc-400">Room yang sedang menunggu lawan secara real-time</p>
+            </div>
+            <button
+              id="btn-refresh-lobby"
+              type="button"
+              class="px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-bold uppercase tracking-wide"
+            >
+              Refresh
+            </button>
+          </div>
+
+          <div id="lobby-room-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-500">
+              Memuat daftar room online...
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- GAMEPLAY VIEW -->
+    <div id="game-view" class="hidden h-[100dvh] w-full max-w-md md:max-w-5xl mx-auto flex flex-col relative bg-zinc-950 border-x border-zinc-800/80 shadow-2xl">
+      <!-- Top HUD -->
+      <header class="shrink-0 px-3 md:px-5 py-2.5 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 z-20">
+        <div class="flex items-center gap-2 min-w-0">
+          <button
+            id="btn-back-lobby"
+            type="button"
+            class="px-2 py-1 text-xs font-black uppercase bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded active:scale-95 transition shrink-0"
+          >
+            ← Lobby
+          </button>
+          <div class="min-w-0">
+            <h1 class="text-xs md:text-sm font-black tracking-wider uppercase italic leading-none text-white truncate">
+              No Chess No Life
+            </h1>
+            <p id="hud-turn-label" class="text-[11px] font-semibold text-zinc-400 mt-0.5 truncate">
+              Giliran Putih • Ketuk bidak
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="room-code-badge" class="hidden text-[10px] md:text-xs px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800 font-mono font-bold cursor-pointer" title="Klik untuk salin kode">
+            ROOM
+          </span>
+          <span id="supabase-badge" class="text-[10px] md:text-xs px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 font-mono">
+            DB...
+          </span>
+          <button
+            id="btn-history"
+            type="button"
+            class="px-2.5 py-1 text-xs font-bold uppercase tracking-wide bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded active:scale-95 transition"
+          >
+            Log
+          </button>
+          <button
+            id="btn-settings"
+            type="button"
+            class="px-2.5 py-1 text-xs font-bold uppercase tracking-wide bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded active:scale-95 transition"
+          >
+            Menu
+          </button>
+        </div>
+      </header>
+
+      <!-- Waiting for Opponent Banner (Online Host) -->
+      <div id="waiting-opponent-banner" class="hidden shrink-0 mx-3 md:mx-4 mt-2 px-3 py-2.5 rounded-lg bg-rose-950/60 border border-rose-700 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-xs font-black uppercase tracking-wider text-rose-300">
+            Menunggu Lawan Bergabung...
+          </div>
+          <div class="text-[11px] text-zinc-300">
+            Bagikan kode room <span id="waiting-room-code" class="font-mono font-black text-white bg-zinc-900 px-1.5 py-0.5 rounded">------</span> ke teman Anda.
+          </div>
+        </div>
+        <button
+          id="btn-copy-room"
+          type="button"
+          class="shrink-0 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase"
+        >
+          Salin
+        </button>
+      </div>
+
+      <!-- Responsive Workspace: Portrait Stack on Mobile, 2-Column on Laptop/Desktop -->
+      <div class="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[1fr_360px] lg:grid-cols-[1fr_400px] md:gap-4 md:p-4 overflow-hidden">
+        <!-- Chessboard Stage -->
+        <main id="board-stage" class="order-2 md:order-1 flex-1 min-h-0 flex items-center justify-center px-3 py-2 md:p-0 transition-transform duration-200">
+          <div
+            id="chessboard"
+            class="w-full max-w-[380px] md:max-w-[min(74dvh,540px)] aspect-square grid grid-cols-8 grid-rows-8 rounded-lg overflow-hidden border-2 border-zinc-800 shadow-[0_0_30px_rgba(0,0,0,0.65)] select-none touch-manipulation"
+            role="grid"
+            aria-label="Papan Catur 8x8"
+          ></div>
+        </main>
+
+        <!-- Right Panel on Laptop / Split Top+Bottom on Mobile -->
+        <div class="contents md:flex md:flex-col md:order-2 md:gap-3 md:min-h-0 md:justify-between">
+          <!-- Selected Piece Psychological Bar -->
+          <section
+            id="piece-hud"
+            class="order-1 shrink-0 mx-3 mt-2 md:mx-0 md:mt-0 px-3 py-2.5 rounded-lg bg-zinc-900/90 border border-zinc-800 flex items-center justify-between gap-2 transition-all duration-200"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div
+                id="hud-portrait"
+                class="w-10 h-10 md:w-12 md:h-12 rounded border border-zinc-700 bg-zinc-950 overflow-hidden shrink-0 flex items-center justify-center text-zinc-500 text-xs font-bold"
+              >
+                ?
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span id="hud-piece-name" class="text-xs md:text-sm font-extrabold uppercase tracking-wide text-white truncate">
+                    Pilih Bidak Anda
+                  </span>
+                  <span id="hud-piece-status" class="hidden text-[10px] font-black px-1.5 py-0.5 rounded uppercase">
+                    Stable
+                  </span>
+                </div>
+                <p id="hud-piece-archetype" class="text-[11px] md:text-xs text-zinc-400 truncate">
+                  Tap-to-Select bidak lalu ketuk petak tujuan
+                </p>
+              </div>
+            </div>
+            <div id="hud-stats" class="hidden shrink-0 flex items-center gap-2.5 text-right">
+              <div>
+                <div class="text-[10px] text-zinc-400 uppercase font-bold">Morale</div>
+                <div id="hud-morale-val" class="text-xs md:text-sm font-black text-amber-400 font-mono">60</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-zinc-400 uppercase font-bold">Loyalty</div>
+                <div id="hud-loyalty-val" class="text-xs md:text-sm font-black text-sky-400 font-mono">65</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Desktop Inline Turn Feed -->
+          <section class="hidden md:flex md:flex-1 md:min-h-0 md:flex-col rounded-lg bg-zinc-900/50 border border-zinc-800/80 p-3">
+            <div id="players-match-bar" class="text-[11px] font-bold text-zinc-300 pb-2 mb-2 border-b border-zinc-800 flex items-center justify-between">
+              <span>Putih vs Hitam</span>
+            </div>
+            <div class="text-[11px] font-black uppercase tracking-wider text-zinc-400 mb-2">
+              Reaksi & Log Pasukan
+            </div>
+            <div id="desktop-log-feed" class="flex-1 overflow-y-auto space-y-2 text-xs pr-1">
+              <p class="text-zinc-500">Pilih bidak dan beri perintah. Hati-hati: tiap bidak punya pikiran sendiri dan bisa menolak perintah berbahaya atau kasar!</p>
+            </div>
+          </section>
+
+          <!-- Prompt Command Box -->
+          <footer
+            id="command-box"
+            class="order-3 shrink-0 px-3 pb-3 pt-2 md:p-3 md:rounded-lg md:bg-zinc-900/90 md:border md:border-zinc-800 bg-zinc-950/95 border-t border-zinc-800 z-20"
+          >
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-2 no-scrollbar">
+              <button type="button" data-tag="MOTIVASI" class="quick-tag shrink-0 px-2.5 py-1 rounded text-[11px] font-extrabold uppercase tracking-wide bg-zinc-900 border border-zinc-700 text-amber-300 active:scale-95">
+                + Motivasi
+              </button>
+              <button type="button" data-tag="TAKTIK" class="quick-tag shrink-0 px-2.5 py-1 rounded text-[11px] font-extrabold uppercase tracking-wide bg-zinc-900 border border-zinc-700 text-sky-300 active:scale-95">
+                + Taktik
+              </button>
+              <button type="button" data-tag="NEGOSIASI" class="quick-tag shrink-0 px-2.5 py-1 rounded text-[11px] font-extrabold uppercase tracking-wide bg-zinc-900 border border-zinc-700 text-emerald-300 active:scale-95">
+                + Negosiasi
+              </button>
+              <button type="button" data-tag="GERTAK" class="quick-tag shrink-0 px-2.5 py-1 rounded text-[11px] font-extrabold uppercase tracking-wide bg-zinc-900 border border-zinc-700 text-rose-300 active:scale-95">
+                + Gertak
+              </button>
+              <button type="button" data-tag="KORBAN" class="quick-tag shrink-0 px-2.5 py-1 rounded text-[11px] font-extrabold uppercase tracking-wide bg-zinc-900 border border-zinc-700 text-purple-300 active:scale-95">
+                + Korban
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5 px-0.5">
+              <span id="move-preview-label" class="font-semibold text-zinc-300">
+                Langkah: <span class="text-zinc-500">Belum dipilih</span>
+              </span>
+              <span id="prompt-counter" class="font-mono text-zinc-500">0/200</span>
+            </div>
+
+            <form id="prompt-form" class="flex items-center gap-2">
+              <input
+                id="prompt-input"
+                type="text"
+                maxlength="200"
+                autocomplete="off"
+                placeholder="Ketik perintah taktis / motivasi (maks 200)..."
+                class="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 focus:border-rose-500 rounded-lg px-3 py-2.5 text-sm text-white placeholder:text-zinc-500 outline-none transition"
+              />
+              <button
+                id="btn-send"
+                type="submit"
+                disabled
+                class="shrink-0 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-black text-xs uppercase tracking-wider -skew-x-6 active:scale-95 transition"
+              >
+                Kirim
+              </button>
+            </form>
+          </footer>
+        </div>
+      </div>
+
+      <!-- Persona Cut-In & Dialogue Overlay -->
+      <div
+        id="persona-overlay"
+        class="hidden fixed inset-0 z-50 max-w-md md:max-w-2xl mx-auto flex flex-col justify-between bg-black/75 backdrop-blur-[2px] cursor-pointer select-none"
+      >
+        <div class="pt-12 px-2 overflow-hidden">
+          <div id="cutin-strip" class="persona-cutin-strip relative h-32 w-full flex items-center justify-between px-4 border-y-4 border-white shadow-2xl">
+            <div class="z-10 max-w-[60%]">
+              <div id="cutin-event-badge" class="inline-block px-2 py-0.5 text-[10px] font-black uppercase tracking-widest bg-black text-white mb-1 -skew-x-12">
+                COMMAND
+              </div>
+              <div id="cutin-piece-title" class="text-xl font-black italic uppercase tracking-tight text-white drop-shadow-[0_2px_0_rgba(0,0,0,0.9)]">
+                SIR GARETH
+              </div>
+              <div id="cutin-emotion-label" class="text-xs font-extrabold uppercase tracking-widest text-white/90">
+                CONFIDENT
+              </div>
+            </div>
+            <div id="cutin-portrait" class="w-28 h-28 shrink-0 border-2 border-white bg-zinc-950 -skew-x-6 overflow-hidden shadow-xl"></div>
+          </div>
+        </div>
+
+        <div class="p-3 pb-6">
+          <div class="persona-dialogue-enter relative">
+            <div class="flex items-end justify-between gap-2 mb-[-10px] relative z-10 px-2">
+              <div class="bg-white text-zinc-950 px-3 py-1 -skew-x-12 border-2 border-zinc-950 shadow-md">
+                <span id="dlg-nameplate" class="text-xs font-black uppercase tracking-wider">Sir Gareth</span>
+                <span id="dlg-archetype" class="text-[10px] font-bold text-zinc-600 ml-1.5">Vanguard</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span id="dlg-morale-delta" class="px-2 py-0.5 text-[11px] font-black -skew-x-12 bg-zinc-900 border border-white text-amber-300">
+                  M +0
+                </span>
+                <span id="dlg-loyalty-delta" class="px-2 py-0.5 text-[11px] font-black -skew-x-12 bg-zinc-900 border border-white text-sky-300">
+                  L +0
+                </span>
+              </div>
+            </div>
+
+            <div class="persona-dialogue-box bg-zinc-950 border-[3px] border-white p-4 pt-5 shadow-[6px_6px_0_#e11d48]">
+              <p id="dlg-text" class="text-sm sm:text-base font-bold leading-relaxed text-white min-h-[3.5rem]"></p>
+              <p id="dlg-event-detail" class="hidden mt-2 text-xs font-semibold text-amber-300 border-t border-zinc-800 pt-1.5"></p>
+              <div class="mt-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <span id="dlg-hint">Ketuk layar: Cepat / Lanjut</span>
+                <span id="dlg-source" class="font-mono text-zinc-500">AI</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pawn Promotion Modal -->
+      <div id="promo-modal" class="hidden fixed inset-0 z-40 max-w-md md:max-w-5xl mx-auto bg-black/80 flex items-center justify-center p-4">
+        <div class="bg-zinc-900 border-2 border-rose-500 rounded-xl p-4 w-full max-w-xs text-center">
+          <h2 class="text-sm font-black uppercase tracking-wider text-white mb-3">Promosi Pion</h2>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-promo="q" class="promo-btn p-2 rounded bg-zinc-800 hover:bg-rose-600 border border-zinc-600 font-bold text-xs">Queen</button>
+            <button type="button" data-promo="r" class="promo-btn p-2 rounded bg-zinc-800 hover:bg-rose-600 border border-zinc-600 font-bold text-xs">Rook</button>
+            <button type="button" data-promo="b" class="promo-btn p-2 rounded bg-zinc-800 hover:bg-rose-600 border border-zinc-600 font-bold text-xs">Bishop</button>
+            <button type="button" data-promo="n" class="promo-btn p-2 rounded bg-zinc-800 hover:bg-rose-600 border border-zinc-600 font-bold text-xs">Knight</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings / New Match Modal -->
+      <div id="settings-modal" class="hidden fixed inset-0 z-40 max-w-md md:max-w-5xl mx-auto bg-black/80 flex items-end sm:items-center justify-center p-3">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-xl p-4 w-full max-w-md space-y-3">
+          <div class="flex items-center justify-between border-b border-zinc-800 pb-2">
+            <h2 class="text-sm font-black uppercase tracking-wider text-white">Pengaturan & Pertandingan</h2>
+            <button id="btn-close-settings" type="button" class="text-xs font-bold text-zinc-400 hover:text-white">Tutup</button>
+          </div>
+
+          <label class="flex items-center justify-between text-xs font-semibold text-zinc-200">
+            <span>Auto-Continue Dialog (1.5 dtk)</span>
+            <input id="opt-autocontinue" type="checkbox" checked class="accent-rose-600 w-4 h-4" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-semibold text-zinc-200">
+            <span>Efek Suara Persona</span>
+            <input id="opt-sound" type="checkbox" checked class="accent-rose-600 w-4 h-4" />
+          </label>
+          <label class="flex items-center justify-between text-xs font-semibold text-zinc-200">
+            <span>Getar Haptik Android</span>
+            <input id="opt-haptics" type="checkbox" checked class="accent-rose-600 w-4 h-4" />
+          </label>
+
+          <div class="pt-1">
+            <label for="opt-gemini-key" class="block text-[11px] font-bold text-zinc-400 mb-1">
+              Google Gemini API Key (Opsional, kosong = Mode Simulasi)
+            </label>
+            <input
+              id="opt-gemini-key"
+              type="password"
+              placeholder="AIza..."
+              class="w-full bg-zinc-950 border border-zinc-700 rounded px-2.5 py-1.5 text-xs text-white outline-none focus:border-rose-500"
+            />
+          </div>
+
+          <div class="pt-2 flex gap-2">
+            <button id="btn-new-match" type="button" class="flex-1 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider">
+              Kembali ke Dashboard
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- History / Log Modal -->
+      <div id="history-modal" class="hidden fixed inset-0 z-40 max-w-md md:max-w-5xl mx-auto bg-black/80 flex items-end sm:items-center justify-center p-3">
+        <div class="bg-zinc-900 border border-zinc-700 rounded-xl p-4 w-full max-w-md max-h-[80dvh] flex flex-col">
+          <div class="flex items-center justify-between border-b border-zinc-800 pb-2 mb-2">
+            <h2 class="text-sm font-black uppercase tracking-wider text-white">Log Giliran</h2>
+            <button id="btn-close-history" type="button" class="text-xs font-bold text-zinc-400 hover:text-white">Tutup</button>
+          </div>
+          <div id="turn-log-list" class="flex-1 overflow-y-auto space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

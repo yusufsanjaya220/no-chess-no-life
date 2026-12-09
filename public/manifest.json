@@ -1,0 +1,10 @@
+{
+  "name": "No Chess No Life",
+  "short_name": "NCNL Chess",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#09090b",
+  "theme_color": "#e11d48",
+  "description": "Psychological Tactical Chess with Persona-style Cut-In & Dialogue"
+}
