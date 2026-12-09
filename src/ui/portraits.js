@@ -42,41 +42,30 @@ const PIECE_IMAGE_MAP = {
   p: '/assets/pieces/pawn.jpg'
 };
 
-const PIECE_GLYPH_MAP = {
-  w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
-  b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+const PIECE_PATHS = {
+  k: 'M22 7V3m-2 2h4M16 14l2-5 4 2 4-2 2 5H16zm-2 3h16l-1.5 14h-13L14 17zm-2 17h20v4H12v-4z',
+  q: 'M12 12l4 7 6-10 6 10 4-7-2 15H14l-2-15zm2 19h16v4H14v-4zm-2 5h20v3H12v-3z',
+  r: 'M13 8h4v4h3V8h4v4h3V8h4v7l-2 2v13l2 3v4H13v-4l2-3V17l-2-2V8z',
+  b: 'M22 6a2.5 2.5 0 110 5 2.5 2.5 0 010-5zm-5 15c0-5 2.5-9 5-10.5 2.5 1.5 5 5.5 5 10.5l-1.5 8h-7L17 21zm-3 11h16v4H14v-4z',
+  n: 'M15 34h16v4H13l2-4zm2-2l1-9-4-2 2-6 5-6 3-2 4 3-2 4 4 4-3 6-4-1 2 9H17z',
+  p: 'M22 10a4.5 4.5 0 110 9 4.5 4.5 0 010-9zm-4 11h8l2.5 10h-13L18 21zm-4 12h16v4H14v-4z'
 };
 
 /**
- * Renders an anime character chess token for the 8x8 board,
- * with distinct White (ivory/cyan) vs Black (obsidian/magenta) frames and corner glyph.
+ * Renders crisp classic chess pieces on the 8x8 board (NGNL ivory/cyan vs obsidian/fuchsia).
+ * Anime character portraits appear in the Piece HUD and Persona Cut-In Dialogue.
  */
 export function getChessPieceSvg(type, color) {
-  const imgSrc = PIECE_IMAGE_MAP[type] || PIECE_IMAGE_MAP.p;
-  const glyph = PIECE_GLYPH_MAP[color]?.[type] || '♙';
   const isWhite = color === 'w';
-
-  const frameClass = isWhite
-    ? 'border-2 border-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.65)] bg-indigo-950'
-    : 'border-2 border-fuchsia-500 shadow-[0_0_8px_rgba(217,70,239,0.75)] bg-zinc-950';
-
-  const tintClass = isWhite
-    ? 'brightness-110 saturate-110'
-    : 'brightness-75 contrast-125 hue-rotate-[325deg]';
-
-  const badgeClass = isWhite
-    ? 'bg-white text-indigo-950 border border-cyan-400'
-    : 'bg-zinc-950 text-fuchsia-300 border border-fuchsia-500';
+  const fill = isWhite ? '#f8fafc' : '#090916';
+  const stroke = isWhite ? '#1e1b4b' : '#e879f9';
+  const accent = isWhite ? '#22d3ee' : '#c026d3';
 
   return `
-    <div class="relative w-full h-full flex items-center justify-center p-0.5 pointer-events-none">
-      <div class="w-full h-full rounded-full overflow-hidden ${frameClass} relative">
-        <img src="${imgSrc}" alt="" class="w-full h-full object-cover ${tintClass}" draggable="false" />
-      </div>
-      <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full text-[10px] sm:text-[11px] leading-none font-black flex items-center justify-center shadow ${badgeClass}">
-        ${glyph}
-      </span>
-    </div>
+    <svg viewBox="0 0 44 44" class="w-full h-full drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)] pointer-events-none" aria-hidden="true">
+      <path d="${PIECE_PATHS[type] || PIECE_PATHS.p}" fill="${fill}" stroke="${stroke}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="22" cy="22" r="1.5" fill="${accent}" opacity="0.75"/>
+    </svg>
   `;
 }
 
