@@ -8,7 +8,8 @@ import {
 import {
   evaluateCommandWithAI,
   resolveFinalMove,
-  applyStatDeltas
+  applyStatDeltas,
+  applyPieceDefection
 } from './engine/aiAdapter.js';
 import { chooseOpponentMove } from './engine/opponentAi.js';
 import {
@@ -122,6 +123,13 @@ const settingsModal = document.getElementById('settings-modal');
 const historyModal = document.getElementById('history-modal');
 const turnLogList = document.getElementById('turn-log-list');
 const desktopLogFeed = document.getElementById('desktop-log-feed');
+const fxToast = document.getElementById('fx-toast');
+const checkmateOverlay = document.getElementById('checkmate-overlay');
+const cmBadge = document.getElementById('cm-badge');
+const cmTitle = document.getElementById('cm-title');
+const cmWinnerAvatar = document.getElementById('cm-winner-avatar');
+const cmWinnerName = document.getElementById('cm-winner-name');
+const cmSubtitle = document.getElementById('cm-subtitle');
 
 function showDashError(msg) {
   if (!msg) {
@@ -290,6 +298,7 @@ function resetGameState({ mode, myColor, matchId = null, roomCode = null, status
   state.isBusy = false;
 
   promptInput.value = '';
+  checkmateOverlay?.classList.add('hidden');
   updatePromptCounter();
   updateMovePreview();
   updatePieceHud(null);
@@ -337,10 +346,79 @@ function updateMatchMetaUi() {
   }
 }
 
+let fxToastTimer = null;
+
+function showFxToast(text, variant = 'capture') {
+  if (!fxToast) return;
+  clearTimeout(fxToastTimer);
+  fxToast.textContent = text;
+  fxToast.className = `fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg border-2 border-white shadow-[0_0_24px_rgba(236,72,153,0.75)] text-xs font-black uppercase tracking-wider text-white pointer-events-none whitespace-nowrap anim-defection-toast ${
+    variant === 'defection'
+      ? 'bg-gradient-to-r from-amber-600 via-fuchsia-600 to-cyan-600'
+      : 'bg-gradient-to-r from-rose-600 to-fuchsia-600'
+  }`;
+  fxToastTimer = setTimeout(() => {
+    fxToast.classList.add('hidden');
+  }, 2200);
+}
+
+function triggerCaptureFx(square, capturedType) {
+  audioHaptics.playCaptureHit();
+  audioHaptics.vibrateCutIn();
+  boardEl.classList.remove('anim-board-shake');
+  void boardEl.offsetWidth;
+  boardEl.classList.add('anim-board-shake');
+
+  const sqBtn = boardEl.querySelector(`[data-square="${square}"]`);
+  if (sqBtn) {
+    const burst = document.createElement('span');
+    burst.className = 'absolute inset-0 rounded-full bg-rose-500/75 ring-4 ring-amber-300 pointer-events-none anim-capture-burst';
+    sqBtn.appendChild(burst);
+    setTimeout(() => burst.remove(), 500);
+  }
+  showFxToast(`⚔️ ELIMINATED! (${(capturedType || 'P').toUpperCase()} Tumbang)`, 'capture');
+}
+
+function triggerDefectionFx(defection) {
+  if (!defection) return;
+  audioHaptics.playDefectionWarp();
+  audioHaptics.vibrateDoubleAlert();
+  const msg =
+    defection.type === 'SELF_TO_ENEMY'
+      ? `⚡ PENGKHIANATAN! Bidak di ${defection.square} membelot ke musuh!`
+      : `⚡ PEMBELOTAN! Bidak musuh di ${defection.square} bergabung denganmu!`;
+  showFxToast(msg, 'defection');
+}
+
+function showCheckmateOverlay() {
+  if (!checkmateOverlay || !state.chess.isCheckmate()) return;
+  const winnerColor = state.chess.turn() === 'w' ? 'b' : 'w';
+  const isVictory = winnerColor === state.myColor;
+  const winnerName = winnerColor === 'w' ? state.hostName : state.guestName;
+  const winnerAvatar = getCommanderById(winnerColor === 'w' ? state.hostAvatar : state.guestAvatar);
+
+  cmBadge.textContent = isVictory ? 'VICTORY' : 'DEFEAT';
+  cmBadge.className = isVictory
+    ? 'inline-block px-3 py-1 bg-amber-400 text-indigo-950 text-xs font-black uppercase tracking-widest -skew-x-12'
+    : 'inline-block px-3 py-1 bg-rose-600 text-white text-xs font-black uppercase tracking-widest -skew-x-12';
+  cmTitle.textContent = 'CHECKMATE!';
+  cmWinnerAvatar.src = winnerAvatar.img;
+  cmWinnerName.textContent = `${winnerName} Menang!`;
+  cmSubtitle.textContent = isVictory
+    ? 'Raja lawan tumbang! Kemenangan mutlak di papan Disboard!'
+    : 'Rajamu tumbang di papan! Atur ulang moral pasukanmu dan balas dendam!';
+
+  audioHaptics.playCheckmateFanfare(isVictory);
+  audioHaptics.vibrateDoubleAlert();
+  checkmateOverlay.classList.remove('hidden');
+}
+
 async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executedMove, playerPrompt, quickTag, pieceReply, triggeredEvent }) {
   if (!fenAfter || turnNumber <= state.turnCount) return;
 
+  const prevCount = state.chess.board().flat().filter(Boolean).length;
   state.chess.load(fenAfter);
+  const nextCount = state.chess.board().flat().filter(Boolean).length;
   state.turnCount = turnNumber;
 
   for (const [sq, piece] of state.tracker.bySquare.entries()) {
@@ -351,7 +429,7 @@ async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executed
     }
   }
 
-  audioHaptics.playMove(false);
+  audioHaptics.playMove(nextCount < prevCount);
   if (state.chess.inCheck()) {
     audioHaptics.vibrateDoubleAlert();
   }
@@ -369,6 +447,17 @@ async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executed
   renderDesktopLogFeed();
   renderBoard();
   updateTurnHud();
+
+  if (nextCount < prevCount) {
+    triggerCaptureFx('', 'Bidak');
+  }
+  if (executedMove && executedMove.includes('MEMBELOT')) {
+    audioHaptics.playDefectionWarp();
+    showFxToast(`⚡ ${executedMove}`, 'defection');
+  }
+  if (state.chess.isCheckmate()) {
+    showCheckmateOverlay();
+  }
 
   if (state.chess.isGameOver() && state.matchId) {
     state.matchStatus = 'finished';
@@ -904,19 +993,55 @@ async function handlePromptSubmit(e) {
 
   const finalMoveObj = resolveFinalMove(state.chess, intendedMove, aiResult);
   let executedSan = null;
+  let capturedSquare = null;
+  let capturedType = null;
+  let defectionResult = null;
 
-  if (finalMoveObj) {
-    const moveRes = state.chess.move(finalMoveObj);
-    if (moveRes) {
-      executedSan = moveRes.san;
-      syncTrackerAfterMove(state.tracker, moveRes);
-      audioHaptics.playMove(Boolean(moveRes.captured));
+  if (aiResult.defection === 'SELF_TO_ENEMY') {
+    defectionResult = applyPieceDefection({
+      chess: state.chess,
+      tracker: state.tracker,
+      myColor: state.myColor,
+      mode: 'SELF_TO_ENEMY',
+      originSquare: intendedMove.from
+    });
+    if (defectionResult) {
+      executedSan = `MEMBELOT (${intendedMove.from})`;
     }
-  } else {
-    const parts = state.chess.fen().split(' ');
-    parts[1] = enemyColor;
-    parts[3] = '-';
-    state.chess.load(parts.join(' '));
+  }
+
+  if (!defectionResult) {
+    if (finalMoveObj) {
+      const moveRes = state.chess.move(finalMoveObj);
+      if (moveRes) {
+        executedSan = moveRes.san;
+        syncTrackerAfterMove(state.tracker, moveRes);
+        audioHaptics.playMove(Boolean(moveRes.captured));
+        if (moveRes.captured) {
+          capturedSquare = moveRes.to;
+          capturedType = moveRes.captured;
+          piece.morale = Math.min(100, piece.morale + 5);
+        }
+      }
+    } else {
+      const parts = state.chess.fen().split(' ');
+      parts[1] = enemyColor;
+      parts[3] = '-';
+      state.chess.load(parts.join(' '));
+    }
+
+    if (aiResult.defection === 'ENEMY_TO_US' && !state.chess.isGameOver()) {
+      defectionResult = applyPieceDefection({
+        chess: state.chess,
+        tracker: state.tracker,
+        myColor: state.myColor,
+        mode: 'ENEMY_TO_US',
+        originSquare: intendedMove.to
+      });
+      if (defectionResult) {
+        executedSan = `${executedSan || ''} + REKRUIT (${defectionResult.square})`.trim();
+      }
+    }
   }
 
   state.turnCount += 1;
@@ -931,6 +1056,16 @@ async function handlePromptSubmit(e) {
   updatePieceHud(piece);
   renderBoard();
   updateTurnHud();
+
+  if (capturedSquare) {
+    triggerCaptureFx(capturedSquare, capturedType);
+  }
+  if (defectionResult) {
+    triggerDefectionFx(defectionResult);
+  }
+  if (state.chess.isCheckmate()) {
+    showCheckmateOverlay();
+  }
 
   const statusAfterPlayer = getGameStatusString();
   const myLabel = state.myColor === 'w' ? state.hostName : state.guestName;
@@ -994,6 +1129,14 @@ async function handlePromptSubmit(e) {
         audioHaptics.playMove(Boolean(oppRes.captured));
         if (state.chess.inCheck()) {
           audioHaptics.vibrateDoubleAlert();
+        }
+
+        renderBoard();
+        if (oppRes.captured) {
+          triggerCaptureFx(oppRes.to, oppRes.captured);
+        }
+        if (state.chess.isCheckmate()) {
+          showCheckmateOverlay();
         }
 
         state.turnCount += 1;
@@ -1185,6 +1328,13 @@ document.getElementById('btn-history').addEventListener('click', () => {
 
 document.getElementById('btn-close-history').addEventListener('click', () => {
   historyModal.classList.add('hidden');
+});
+document.getElementById('btn-cm-lobby')?.addEventListener('click', () => {
+  checkmateOverlay.classList.add('hidden');
+  showDashboard();
+});
+document.getElementById('btn-cm-inspect')?.addEventListener('click', () => {
+  checkmateOverlay.classList.add('hidden');
 });
 
 // Android Virtual Keyboard Adaptation (only on mobile/touch viewports when viewport shrinks)

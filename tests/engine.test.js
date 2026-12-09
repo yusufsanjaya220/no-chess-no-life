@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Chess } from 'chess.js';
 import { createInitialPieceTracker, syncTrackerAfterMove, getMoraleStatus } from '../src/engine/pieces.js';
-import { simulatePieceEvaluation, resolveFinalMove, applyStatDeltas } from '../src/engine/aiAdapter.js';
+import { simulatePieceEvaluation, resolveFinalMove, applyStatDeltas, applyPieceDefection } from '../src/engine/aiAdapter.js';
 
 describe('No Chess No Life Engine', () => {
   it('initializes 16 white pieces with psychological profiles', () => {
@@ -101,5 +101,42 @@ describe('No Chess No Life Engine', () => {
 
     expect(res.triggered_event).toBe('MISUNDERSTANDING');
     expect(res.move_execution).toBe('HESITATE_ALT_MOVE');
+  });
+
+  it('allows bidirectional piece defection without ever defecting a King', () => {
+    const chess = new Chess();
+    const tracker = createInitialPieceTracker(chess, 'w');
+
+    // Self piece defects to enemy
+    const selfDefect = applyPieceDefection({
+      chess,
+      tracker,
+      myColor: 'w',
+      mode: 'SELF_TO_ENEMY',
+      originSquare: 'e2'
+    });
+    expect(selfDefect?.type).toBe('SELF_TO_ENEMY');
+    expect(chess.get('e2')?.color).toBe('b');
+
+    // Enemy piece defects to us
+    const enemyDefect = applyPieceDefection({
+      chess,
+      tracker,
+      myColor: 'w',
+      mode: 'ENEMY_TO_US',
+      originSquare: 'e4'
+    });
+    expect(enemyDefect?.type).toBe('ENEMY_TO_US');
+    expect(chess.get(enemyDefect.square)?.color).toBe('w');
+
+    // King can never defect
+    const kingDefect = applyPieceDefection({
+      chess,
+      tracker,
+      myColor: 'w',
+      mode: 'SELF_TO_ENEMY',
+      originSquare: 'e1'
+    });
+    expect(kingDefect).toBeNull();
   });
 });

@@ -71,6 +71,49 @@
   clip-path: polygon(1% 0%, 100% 3%, 99% 100%, 0% 97%);
 }
 
+@keyframes boardShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 3px, 0); }
+  40% { transform: translate3d(5px, -3px, 0); }
+  60% { transform: translate3d(-4px, -2px, 0); }
+  80% { transform: translate3d(4px, 2px, 0); }
+}
+
+@keyframes captureBurst {
+  0% { opacity: 1; transform: scale(0.4) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.25) rotate(12deg); }
+  100% { opacity: 0; transform: scale(1.6) rotate(24deg); }
+}
+
+@keyframes checkmateZoom {
+  0% { opacity: 0; transform: scale(1.35) skewX(-6deg); }
+  60% { opacity: 1; transform: scale(0.97) skewX(-6deg); }
+  100% { opacity: 1; transform: scale(1) skewX(-6deg); }
+}
+
+@keyframes defectionFlash {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0) scale(0.92); }
+  20% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.03); }
+  80% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.98); }
+}
+
+.anim-board-shake {
+  animation: boardShake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.anim-capture-burst {
+  animation: captureBurst 480ms ease-out forwards;
+}
+
+.anim-checkmate-banner {
+  animation: checkmateZoom 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.anim-defection-toast {
+  animation: defectionFlash 2200ms ease-out forwards;
+}
+
 /* Virtual Keyboard Adaptation: ONLY active on mobile/touch viewports */
 @media (max-width: 767px) {
   body.keyboard-open #piece-hud {

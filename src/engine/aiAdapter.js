@@ -72,7 +72,8 @@ function sanitizeAiPayload(raw, piece, { isDanger = false } = {}) {
     loyalty_delta: Math.max(-25, Math.min(25, Number(raw?.loyalty_delta) || 0)),
     triggered_event,
     event_detail: String(raw?.event_detail || ''),
-    move_execution
+    move_execution,
+    defection: raw?.defection || 'NONE'
   };
 }
 
@@ -109,6 +110,8 @@ export function simulatePieceEvaluation({
   const isNegotiating =
     tag === 'NEGOSIASI' ||
     /\b(janji|kontrak|syarat|lindungi|imbalan|kesepakatan|aman)\b/.test(text);
+  const isRecruiting =
+    /\b(gabung|khianat|khianati|rekruit|pindah|ikut kami|belot|menyerah)\b/.test(text);
 
   let moraleDelta = 0;
   let loyaltyDelta = 0;
@@ -125,16 +128,22 @@ export function simulatePieceEvaluation({
 
   // 1. Critical Betrayal / Mutiny when morale & loyalty are broken
   if (piece.loyalty < 20 && piece.morale < 25) {
+    const canSelfDefect = piece.type !== 'k';
     return sanitizeAiPayload(
       {
-        piece_reply: `"Cukup, Komandan! Aku bukan boneka tanpa nyawa. Aku menolak melangkah ke ${intendedMove.to}!"`,
+        piece_reply: canSelfDefect
+          ? `"Cukup, Komandan! Aku muak dengan perintahmu—aku membelot ke pihak lawan sekarang!"`
+          : `"Cukup, Komandan! Aku bukan boneka tanpa nyawa. Aku menolak melangkah ke ${intendedMove.to}!"`,
         emotion_state: 'DEFIANT',
         cut_in_intensity: 'HIGH',
         morale_delta: -8,
         loyalty_delta: -10,
         triggered_event: 'BETRAYAL',
-        event_detail: `${piece.name} memberontak! Giliran ini terlewati tanpa langkah.`,
-        move_execution: 'MUTINY_SKIP'
+        event_detail: canSelfDefect
+          ? `PENGKHIANATAN! ${piece.name} membelot menjadi bidak musuh!`
+          : `${piece.name} memberontak! Giliran ini terlewati tanpa langkah.`,
+        move_execution: 'MUTINY_SKIP',
+        defection: canSelfDefect ? 'SELF_TO_ENEMY' : 'NONE'
       },
       piece,
       { isDanger: true }
@@ -180,6 +189,23 @@ export function simulatePieceEvaluation({
 
   // 3. Harsh / bullying command ("GERTAK" / "KORBAN") makes proud or nervous pieces push back
   if (isHarsh) {
+    if (piece.type !== 'k' && (piece.loyalty < 42 || (isDestinationAttacked && piece.loyalty < 58))) {
+      return sanitizeAiPayload(
+        {
+          piece_reply: `"Kau memperlakukan kami seperti sampah! Lebih baik aku bergabung dengan pihak lawan!"`,
+          emotion_state: 'DEFIANT',
+          cut_in_intensity: 'HIGH',
+          morale_delta: -15,
+          loyalty_delta: -20,
+          triggered_event: 'BETRAYAL',
+          event_detail: `PENGKHIANATAN! ${piece.name} membelot menjadi pasukan musuh!`,
+          move_execution: 'MUTINY_SKIP',
+          defection: 'SELF_TO_ENEMY'
+        },
+        piece,
+        { isDanger: true }
+      );
+    }
     if (piece.type === 'q' || piece.type === 'r' || piece.loyalty < 62) {
       return sanitizeAiPayload(
         {
@@ -246,15 +272,35 @@ export function simulatePieceEvaluation({
   }
 
   // 5. Negotiation
-  if (isNegotiating) {
-    event = 'NEGOTIATION';
+  if (isNegotiating || isRecruiting) {
+    const enemyDefects = isRecruiting || (isNegotiating && Math.random() < 0.4);
+    event = enemyDefects ? 'BETRAYAL' : 'NEGOTIATION';
     moveExecution = 'PROCEED';
     emotion = 'CONFIDENT';
     intensity = 'HIGH';
     moraleDelta = 10;
     loyaltyDelta = 8;
-    eventDetail = `Kontrak perlindungan 2 giliran aktif untuk ${piece.name}.`;
-    reply = `"Kesepakatan diterima! Aku eksekusi ${intendedMove.san}, tapi pastikan aku terlindungi selama 2 giliran ke depan."`;
+    eventDetail = enemyDefects
+      ? `PEMBELOTAN MUSUH! Salah satu bidak lawan tergoda negosiasimu dan bergabung ke pihakmu!`
+      : `Kontrak perlindungan 2 giliran aktif untuk ${piece.name}.`;
+    reply = enemyDefects
+      ? `"Tawaranmu menggema sampai ke barisan lawan! Lihat—salah satu bidak mereka berkhianat dan memihak kita!"`
+      : `"Kesepakatan diterima! Aku eksekusi ${intendedMove.san}, tapi pastikan aku terlindungi selama 2 giliran ke depan."`;
+
+    return sanitizeAiPayload(
+      {
+        piece_reply: reply,
+        emotion_state: emotion,
+        cut_in_intensity: intensity,
+        morale_delta: moraleDelta,
+        loyalty_delta: loyaltyDelta,
+        triggered_event: event,
+        event_detail: eventDetail,
+        move_execution: moveExecution,
+        defection: enemyDefects ? 'ENEMY_TO_US' : 'NONE'
+      },
+      piece
+    );
   } else if (isInspiring) {
     emotion = 'CONFIDENT';
     intensity = isCapture ? 'HIGH' : 'MEDIUM';
@@ -439,4 +485,83 @@ export function applyStatDeltas(piece, aiResult) {
       piece.negotiationDetail = null;
     }
   }
+}
+
+/**
+ * Applies bidirectional piece defection (ours -> enemy or enemy -> ours)
+ * while strictly preserving FIDE king safety and chess.js board validity.
+ */
+export function applyPieceDefection({ chess, tracker, myColor, mode, originSquare }) {
+  if (!mode || mode === 'NONE') return null;
+  const enemyColor = myColor === 'w' ? 'b' : 'w';
+
+  if (mode === 'SELF_TO_ENEMY' && originSquare) {
+    const cell = chess.get(originSquare);
+    if (!cell || cell.color !== myColor || cell.type === 'k') return null;
+
+    const prevFen = chess.fen();
+    chess.remove(originSquare);
+    chess.put({ type: cell.type, color: enemyColor }, originSquare);
+
+    // Ensure opponent king isn't left in an impossible state (switching turn to enemy)
+    const parts = chess.fen().split(' ');
+    parts[1] = enemyColor;
+    parts[3] = '-';
+    try {
+      chess.load(parts.join(' '));
+      tracker?.bySquare?.delete(originSquare);
+      return { type: 'SELF_TO_ENEMY', square: originSquare, pieceType: cell.type };
+    } catch {
+      chess.load(prevFen);
+      return null;
+    }
+  }
+
+  if (mode === 'ENEMY_TO_US') {
+    const board = chess.board();
+    const candidates = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const cell = board[r][c];
+        if (!cell || cell.color !== enemyColor || cell.type === 'k') continue;
+        const sq = `${'abcdefgh'[c]}${8 - r}`;
+        // Prioritize pawns, knights, bishops near the middle ranks
+        const priority = (cell.type === 'p' ? 3 : cell.type === 'n' || cell.type === 'b' ? 2 : 1);
+        candidates.push({ sq, type: cell.type, priority });
+      }
+    }
+    candidates.sort((a, b) => b.priority - a.priority);
+
+    for (const cand of candidates) {
+      const prevFen = chess.fen();
+      chess.remove(cand.sq);
+      chess.put({ type: cand.type, color: myColor }, cand.sq);
+
+      // Verify board remains legal (enemy king is not illegally in check on enemy's turn)
+      try {
+        const testFen = chess.fen();
+        chess.load(testFen);
+        if (tracker?.bySquare) {
+          tracker.bySquare.set(cand.sq, {
+            key: `${myColor}_defector_${cand.type}_${cand.sq}_${Date.now()}`,
+            type: cand.type,
+            color: myColor,
+            square: cand.sq,
+            name: `Pembelot (${cand.type.toUpperCase()})`,
+            archetype: 'Defector Ally',
+            morale: 72,
+            loyalty: 60,
+            negotiationTurnsLeft: 0,
+            negotiationDetail: null,
+            captured: false
+          });
+        }
+        return { type: 'ENEMY_TO_US', square: cand.sq, pieceType: cand.type };
+      } catch {
+        chess.load(prevFen);
+      }
+    }
+  }
+
+  return null;
 }

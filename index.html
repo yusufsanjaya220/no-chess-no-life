@@ -456,6 +456,38 @@
           <div id="turn-log-list" class="flex-1 overflow-y-auto space-y-2 text-xs"></div>
         </div>
       </div>
+
+      <!-- Floating Capture / Defection FX Toast -->
+      <div id="fx-toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg border-2 border-white shadow-[0_0_24px_rgba(236,72,153,0.75)] text-xs font-black uppercase tracking-wider text-white pointer-events-none whitespace-nowrap"></div>
+
+      <!-- Dramatic Checkmate Overlay -->
+      <div id="checkmate-overlay" class="hidden fixed inset-0 z-50 max-w-md md:max-w-5xl mx-auto bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="anim-checkmate-banner w-full max-w-sm rounded-2xl border-4 border-white bg-gradient-to-br from-[#1b0636] via-[#090314] to-[#3b0726] p-6 text-center shadow-[0_0_50px_rgba(236,72,153,0.65)] space-y-4">
+          <div id="cm-badge" class="inline-block px-3 py-1 bg-amber-400 text-indigo-950 text-xs font-black uppercase tracking-widest -skew-x-12">
+            VICTORY
+          </div>
+          <h2 id="cm-title" class="text-3xl font-black italic uppercase tracking-wider text-white drop-shadow-[0_3px_0_#e11d48]">
+            CHECKMATE!
+          </h2>
+          <div class="flex flex-col items-center gap-2">
+            <img id="cm-winner-avatar" src="/assets/commanders/sora.jpg" alt="" class="w-20 h-20 rounded-full object-cover border-4 border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.7)]" />
+            <div id="cm-winner-name" class="text-base font-black text-cyan-200 uppercase tracking-wide">
+              Komandan Sora
+            </div>
+            <p id="cm-subtitle" class="text-xs text-zinc-300">
+              Raja lawan tumbang! Kemenangan mutlak di papan Disboard!
+            </p>
+          </div>
+          <div class="flex gap-2 pt-2">
+            <button id="btn-cm-lobby" type="button" class="flex-1 py-2.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:from-fuchsia-500 hover:to-rose-500 text-white text-xs font-black uppercase tracking-wider">
+              Kembali ke Lobby
+            </button>
+            <button id="btn-cm-inspect" type="button" class="px-4 py-2.5 rounded-lg bg-indigo-950 hover:bg-indigo-900 border border-cyan-400/50 text-cyan-200 text-xs font-black uppercase">
+              Lihat Papan
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.js"></script>
