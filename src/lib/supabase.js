@@ -315,11 +315,15 @@ export function subscribeToLobby(onUpdate) {
   };
 }
 
-export function subscribeToMatch(matchId, { onMatchUpdate, onTurnInsert }) {
+let activeMatchChannel = null;
+
+export function subscribeToMatch(matchId, { onMatchUpdate, onTurnInsert, onBroadcastTurn }) {
   if (!supabase || !matchId) return () => {};
 
   const channel = supabase
-    .channel(`ncnl-match-${matchId}`)
+    .channel(`ncnl-match-${matchId}`, {
+      config: { broadcast: { self: false } }
+    })
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'matches', filter: `id=eq.${matchId}` },
@@ -335,9 +339,49 @@ export function subscribeToMatch(matchId, { onMatchUpdate, onTurnInsert }) {
       { event: 'INSERT', schema: 'public', table: 'match_turns', filter: `match_id=eq.${matchId}` },
       (payload) => onTurnInsert?.(payload.new)
     )
+    .on('broadcast', { event: 'turn_sync' }, ({ payload }) => {
+      onBroadcastTurn?.(payload);
+    })
     .subscribe();
 
+  activeMatchChannel = channel;
+
   return () => {
+    if (activeMatchChannel === channel) activeMatchChannel = null;
     supabase.removeChannel(channel);
   };
+}
+
+export async function broadcastMatchTurn(payload) {
+  if (!activeMatchChannel) return;
+  try {
+    await activeMatchChannel.send({
+      type: 'broadcast',
+      event: 'turn_sync',
+      payload
+    });
+  } catch (err) {
+    console.warn('[Realtime] broadcast failed:', err.message);
+  }
+}
+
+export async function fetchMatchSnapshot(matchId) {
+  if (!supabase || !matchId) return null;
+  const { data: match, error } = await supabase
+    .from('matches')
+    .select('id, status, current_fen, turn_count, guest_name, guest_avatar')
+    .eq('id', matchId)
+    .maybeSingle();
+
+  if (error || !match) return null;
+
+  const { data: latestTurn } = await supabase
+    .from('match_turns')
+    .select('*')
+    .eq('match_id', matchId)
+    .order('turn_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return { match, latestTurn };
 }

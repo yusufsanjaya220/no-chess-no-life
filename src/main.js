@@ -25,6 +25,8 @@ import {
   deleteMatchRecord,
   subscribeToLobby,
   subscribeToMatch,
+  broadcastMatchTurn,
+  fetchMatchSnapshot,
   isSupabaseConfigured
 } from './lib/supabase.js';
 import { COMMANDERS, getCommanderById, getChessPieceSvg, getPersonaPortraitSvg } from './ui/portraits.js';
@@ -54,6 +56,7 @@ const state = {
   turnLogs: [],
   unsubLobby: null,
   unsubMatch: null,
+  pollTimer: null,
   settings: {
     autoContinue: true,
     sound: true,
@@ -241,6 +244,8 @@ async function showDashboard() {
   }
   state.unsubMatch?.();
   state.unsubMatch = null;
+  clearInterval(state.pollTimer);
+  state.pollTimer = null;
   state.matchId = null;
 
   gameView.classList.add('hidden');
@@ -332,14 +337,56 @@ function updateMatchMetaUi() {
   }
 }
 
+async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executedMove, playerPrompt, quickTag, pieceReply, triggeredEvent }) {
+  if (!fenAfter || turnNumber <= state.turnCount) return;
+
+  state.chess.load(fenAfter);
+  state.turnCount = turnNumber;
+
+  for (const [sq, piece] of state.tracker.bySquare.entries()) {
+    const boardPiece = state.chess.get(sq);
+    if (!boardPiece || boardPiece.color !== state.myColor) {
+      piece.captured = true;
+      state.tracker.bySquare.delete(sq);
+    }
+  }
+
+  audioHaptics.playMove(false);
+  if (state.chess.inCheck()) {
+    audioHaptics.vibrateDoubleAlert();
+  }
+
+  const oppLabel = actorName || (state.myColor === 'w' ? state.guestName : state.hostName);
+  state.turnLogs.unshift({
+    turn: turnNumber,
+    actor: oppLabel,
+    move: executedMove || 'Langkah Lawan',
+    prompt: playerPrompt || quickTag || '-',
+    reply: pieceReply || '',
+    event: triggeredEvent || 'NONE'
+  });
+
+  renderDesktopLogFeed();
+  renderBoard();
+  updateTurnHud();
+
+  if (state.chess.isGameOver() && state.matchId) {
+    state.matchStatus = 'finished';
+    const deleted = await deleteMatchRecord(state.matchId);
+    if (deleted) {
+      state.matchId = null;
+      supabaseBadge.textContent = 'DB Cleared';
+    }
+  }
+}
+
 function subscribeActiveOnlineMatch(matchId) {
   state.unsubMatch?.();
+  clearInterval(state.pollTimer);
+
   state.unsubMatch = subscribeToMatch(matchId, {
-    onMatchUpdate: (updated) => {
-      if (!updated) {
-        // Match deleted (finished or closed)
-        return;
-      }
+    onMatchUpdate: async (updated) => {
+      if (!updated) return;
       if (state.matchStatus === 'waiting' && updated.status === 'active') {
         state.matchStatus = 'active';
         state.guestName = updated.guest_name || 'Lawan Online';
@@ -348,53 +395,63 @@ function subscribeActiveOnlineMatch(matchId) {
         updateMatchMetaUi();
         updateTurnHud();
       }
+      if (updated.turn_count > state.turnCount && updated.current_fen) {
+        await applyOpponentTurnData({
+          turnNumber: updated.turn_count,
+          fenAfter: updated.current_fen
+        });
+      }
     },
     onTurnInsert: async (turnRow) => {
       if (!turnRow || turnRow.player_id === playerId) return;
-      if (turnRow.turn_number <= state.turnCount) return;
-
-      // Apply opponent's move via FEN
-      state.chess.load(turnRow.fen_after);
-      state.turnCount = turnRow.turn_number;
-
-      // Sync our own piece tracker if opponent captured one of our pieces
-      for (const [sq, piece] of state.tracker.bySquare.entries()) {
-        const boardPiece = state.chess.get(sq);
-        if (!boardPiece || boardPiece.color !== state.myColor) {
-          piece.captured = true;
-          state.tracker.bySquare.delete(sq);
-        }
-      }
-
-      audioHaptics.playMove(false);
-      if (state.chess.inCheck()) {
-        audioHaptics.vibrateDoubleAlert();
-      }
-
-      const oppLabel = state.myColor === 'w' ? state.guestName : state.hostName;
-      state.turnLogs.unshift({
-        turn: turnRow.turn_number,
-        actor: oppLabel,
-        move: turnRow.executed_move || 'MUTINY',
-        prompt: turnRow.player_prompt || turnRow.quick_tag || '-',
-        reply: turnRow.piece_reply || '',
-        event: turnRow.triggered_event || 'NONE'
+      await applyOpponentTurnData({
+        turnNumber: turnRow.turn_number,
+        fenAfter: turnRow.fen_after,
+        executedMove: turnRow.executed_move,
+        playerPrompt: turnRow.player_prompt,
+        quickTag: turnRow.quick_tag,
+        pieceReply: turnRow.piece_reply,
+        triggeredEvent: turnRow.triggered_event
       });
-
-      renderDesktopLogFeed();
-      renderBoard();
-      updateTurnHud();
-
-      if (state.chess.isGameOver() && state.matchId) {
-        state.matchStatus = 'finished';
-        const deleted = await deleteMatchRecord(state.matchId);
-        if (deleted) {
-          state.matchId = null;
-          supabaseBadge.textContent = 'DB Cleared';
-        }
-      }
+    },
+    onBroadcastTurn: async (payload) => {
+      if (!payload || payload.playerId === playerId) return;
+      await applyOpponentTurnData(payload);
     }
   });
+
+  // Fallback polling every 2s when waiting for opponent join or opponent's move
+  state.pollTimer = setInterval(async () => {
+    if (state.mode !== 'online' || !state.matchId || state.matchStatus === 'finished') return;
+    const waitingJoin = state.matchStatus === 'waiting';
+    const waitingOpponentMove = state.chess.turn() !== state.myColor;
+    if (!waitingJoin && !waitingOpponentMove) return;
+
+    const snap = await fetchMatchSnapshot(state.matchId);
+    if (!snap?.match) return;
+
+    if (waitingJoin && snap.match.status === 'active') {
+      state.matchStatus = 'active';
+      state.guestName = snap.match.guest_name || 'Lawan Online';
+      state.guestAvatar = snap.match.guest_avatar || 'shiro';
+      audioHaptics.playSelect();
+      updateMatchMetaUi();
+      updateTurnHud();
+    }
+
+    if (snap.match.turn_count > state.turnCount) {
+      const t = snap.latestTurn;
+      await applyOpponentTurnData({
+        turnNumber: snap.match.turn_count,
+        fenAfter: snap.match.current_fen,
+        executedMove: t?.executed_move,
+        playerPrompt: t?.player_prompt,
+        quickTag: t?.quick_tag,
+        pieceReply: t?.piece_reply,
+        triggeredEvent: t?.triggered_event
+      });
+    }
+  }, 2000);
 }
 
 async function startSoloAiMatch() {
@@ -900,6 +957,20 @@ async function handlePromptSubmit(e) {
     status: statusAfterPlayer,
     updatedPiece: piece
   });
+
+  if (state.mode === 'online') {
+    await broadcastMatchTurn({
+      playerId,
+      turnNumber: state.turnCount,
+      fenAfter: state.chess.fen(),
+      actorName: myLabel,
+      executedMove: executedSan || 'MUTINY',
+      playerPrompt: promptText,
+      quickTag,
+      pieceReply: aiResult.piece_reply,
+      triggeredEvent: aiResult.triggered_event
+    });
+  }
 
   if (state.chess.isGameOver() && state.matchId) {
     state.matchStatus = 'finished';
