@@ -124,6 +124,11 @@ const historyModal = document.getElementById('history-modal');
 const turnLogList = document.getElementById('turn-log-list');
 const desktopLogFeed = document.getElementById('desktop-log-feed');
 const fxToast = document.getElementById('fx-toast');
+const killSlashOverlay = document.getElementById('kill-slash-overlay');
+const slashAttackerImg = document.getElementById('slash-attacker-img');
+const slashAttackerLabel = document.getElementById('slash-attacker-label');
+const slashVictimImg = document.getElementById('slash-victim-img');
+const slashVictimLabel = document.getElementById('slash-victim-label');
 const checkmateOverlay = document.getElementById('checkmate-overlay');
 const cmBadge = document.getElementById('cm-badge');
 const cmTitle = document.getElementById('cm-title');
@@ -362,20 +367,66 @@ function showFxToast(text, variant = 'capture') {
   }, 2200);
 }
 
-function triggerCaptureFx(square, capturedType) {
+const PIECE_IMG_BY_TYPE = {
+  k: '/assets/pieces/king.jpg',
+  q: '/assets/pieces/queen.jpg',
+  r: '/assets/pieces/rook.jpg',
+  b: '/assets/pieces/bishop.jpg',
+  n: '/assets/pieces/knight.jpg',
+  p: '/assets/pieces/pawn.jpg'
+};
+
+function playKillSlashSequence({ attackerType = 'q', victimType = 'p' }) {
+  return new Promise((resolve) => {
+    if (!killSlashOverlay) {
+      resolve();
+      return;
+    }
+
+    slashAttackerImg.src = PIECE_IMG_BY_TYPE[attackerType] || PIECE_IMG_BY_TYPE.p;
+    slashVictimImg.src = PIECE_IMG_BY_TYPE[victimType] || PIECE_IMG_BY_TYPE.p;
+    slashAttackerLabel.textContent = `${attackerType.toUpperCase()} SLASH!`;
+    slashVictimLabel.textContent = `${victimType.toUpperCase()} ELIMINATED`;
+
+    // Restart CSS animations cleanly
+    killSlashOverlay.classList.remove('hidden');
+    const animEls = killSlashOverlay.querySelectorAll('.anim-attacker-lunge, .anim-blade-slash, .anim-victim-shatter');
+    animEls.forEach((el) => {
+      el.style.animation = 'none';
+      void el.offsetWidth;
+      el.style.animation = '';
+    });
+
+    const close = () => {
+      clearTimeout(timer);
+      killSlashOverlay.removeEventListener('click', close);
+      killSlashOverlay.classList.add('hidden');
+      resolve();
+    };
+
+    killSlashOverlay.addEventListener('click', close);
+    const timer = setTimeout(close, 1050);
+  });
+}
+
+async function triggerCaptureFx(square, capturedType, attackerType = 'q') {
   audioHaptics.playCaptureHit();
   audioHaptics.vibrateCutIn();
   boardEl.classList.remove('anim-board-shake');
   void boardEl.offsetWidth;
   boardEl.classList.add('anim-board-shake');
 
-  const sqBtn = boardEl.querySelector(`[data-square="${square}"]`);
-  if (sqBtn) {
-    const burst = document.createElement('span');
-    burst.className = 'absolute inset-0 rounded-full bg-rose-500/75 ring-4 ring-amber-300 pointer-events-none anim-capture-burst';
-    sqBtn.appendChild(burst);
-    setTimeout(() => burst.remove(), 500);
+  if (square) {
+    const sqBtn = boardEl.querySelector(`[data-square="${square}"]`);
+    if (sqBtn) {
+      const burst = document.createElement('span');
+      burst.className = 'absolute inset-0 rounded-full bg-rose-500/75 ring-4 ring-amber-300 pointer-events-none anim-capture-burst';
+      sqBtn.appendChild(burst);
+      setTimeout(() => burst.remove(), 500);
+    }
   }
+
+  await playKillSlashSequence({ attackerType, victimType: capturedType || 'p' });
   showFxToast(`⚔️ ELIMINATED! (${(capturedType || 'P').toUpperCase()} Tumbang)`, 'capture');
 }
 
@@ -413,7 +464,7 @@ function showCheckmateOverlay() {
   checkmateOverlay.classList.remove('hidden');
 }
 
-async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executedMove, playerPrompt, quickTag, pieceReply, triggeredEvent }) {
+async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executedMove, playerPrompt, quickTag, pieceReply, triggeredEvent, attackerType, capturedType }) {
   if (!fenAfter || turnNumber <= state.turnCount) return;
 
   const prevCount = state.chess.board().flat().filter(Boolean).length;
@@ -449,7 +500,7 @@ async function applyOpponentTurnData({ turnNumber, fenAfter, actorName, executed
   updateTurnHud();
 
   if (nextCount < prevCount) {
-    triggerCaptureFx('', 'Bidak');
+    await triggerCaptureFx('', capturedType || 'p', attackerType || 'n');
   }
   if (executedMove && executedMove.includes('MEMBELOT')) {
     audioHaptics.playDefectionWarp();
@@ -995,6 +1046,7 @@ async function handlePromptSubmit(e) {
   let executedSan = null;
   let capturedSquare = null;
   let capturedType = null;
+  let attackerType = piece.type;
   let defectionResult = null;
 
   if (aiResult.defection === 'SELF_TO_ENEMY') {
@@ -1020,6 +1072,7 @@ async function handlePromptSubmit(e) {
         if (moveRes.captured) {
           capturedSquare = moveRes.to;
           capturedType = moveRes.captured;
+          attackerType = moveRes.piece;
           piece.morale = Math.min(100, piece.morale + 5);
         }
       }
@@ -1058,7 +1111,7 @@ async function handlePromptSubmit(e) {
   updateTurnHud();
 
   if (capturedSquare) {
-    triggerCaptureFx(capturedSquare, capturedType);
+    await triggerCaptureFx(capturedSquare, capturedType, attackerType);
   }
   if (defectionResult) {
     triggerDefectionFx(defectionResult);
@@ -1105,7 +1158,9 @@ async function handlePromptSubmit(e) {
       playerPrompt: promptText,
       quickTag,
       pieceReply: aiResult.piece_reply,
-      triggeredEvent: aiResult.triggered_event
+      triggeredEvent: aiResult.triggered_event,
+      attackerType,
+      capturedType
     });
   }
 
@@ -1133,7 +1188,7 @@ async function handlePromptSubmit(e) {
 
         renderBoard();
         if (oppRes.captured) {
-          triggerCaptureFx(oppRes.to, oppRes.captured);
+          await triggerCaptureFx(oppRes.to, oppRes.captured, oppRes.piece);
         }
         if (state.chess.isCheckmate()) {
           showCheckmateOverlay();
