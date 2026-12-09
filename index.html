@@ -150,8 +150,8 @@
 
     <!-- GAMEPLAY VIEW -->
     <div id="game-view" class="hidden h-[100dvh] w-full max-w-md md:max-w-5xl mx-auto flex flex-col relative bg-[#080416]/90 backdrop-blur-sm border-x border-fuchsia-500/25 shadow-2xl">
-      <header class="shrink-0 px-3 md:px-5 py-2 flex items-center justify-between border-b border-fuchsia-500/25 bg-[#0a0518]/95 z-20">
-        <div class="flex items-center gap-2 min-w-0">
+      <header class="shrink-0 px-3 md:px-5 py-2 flex items-center justify-between gap-2 border-b border-fuchsia-500/25 bg-[#0a0518]/95 z-20">
+        <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <button
             id="btn-back-lobby"
             type="button"
@@ -165,7 +165,7 @@
             alt="Komandan"
             class="w-8 h-8 rounded-full object-cover border-2 border-cyan-400 shrink-0 shadow-[0_0_8px_rgba(34,211,238,0.6)]"
           />
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1 overflow-hidden">
             <h1 class="text-xs md:text-sm font-black tracking-wider uppercase italic leading-none text-white truncate">
               No Chess No Life
             </h1>
@@ -174,24 +174,24 @@
             </p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span id="room-code-badge" class="hidden text-[10px] md:text-xs px-2 py-0.5 rounded bg-fuchsia-950 text-fuchsia-200 border border-fuchsia-500/50 font-mono font-bold cursor-pointer" title="Klik untuk salin kode">
+        <div class="flex items-center gap-1 shrink-0">
+          <span id="room-code-badge" class="hidden sm:inline-block text-[10px] md:text-xs px-2 py-0.5 rounded bg-fuchsia-950 text-fuchsia-200 border border-fuchsia-500/50 font-mono font-bold cursor-pointer" title="Klik untuk salin kode">
             ROOM
           </span>
-          <span id="supabase-badge" class="text-[10px] md:text-xs px-2 py-0.5 rounded bg-indigo-950 text-cyan-300 border border-cyan-500/30 font-mono">
+          <span id="supabase-badge" class="text-[10px] md:text-xs px-1.5 py-0.5 rounded bg-indigo-950 text-cyan-300 border border-cyan-500/30 font-mono">
             DB...
           </span>
           <button
             id="btn-history"
             type="button"
-            class="px-2.5 py-1 text-xs font-bold uppercase tracking-wide bg-indigo-950 hover:bg-indigo-900 border border-indigo-700 rounded active:scale-95 transition"
+            class="px-2 py-1 text-[11px] font-bold uppercase bg-indigo-950 hover:bg-indigo-900 border border-indigo-700 rounded active:scale-95 transition"
           >
             Log
           </button>
           <button
             id="btn-settings"
             type="button"
-            class="px-2.5 py-1 text-xs font-bold uppercase tracking-wide bg-indigo-950 hover:bg-indigo-900 border border-indigo-700 rounded active:scale-95 transition"
+            class="px-2 py-1 text-[11px] font-bold uppercase bg-indigo-950 hover:bg-indigo-900 border border-indigo-700 rounded active:scale-95 transition"
           >
             Menu
           </button>

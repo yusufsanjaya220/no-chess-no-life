@@ -420,8 +420,7 @@ function subscribeActiveOnlineMatch(matchId) {
     }
   });
 
-  // Fallback polling every 2s when waiting for opponent join or opponent's move
-  state.pollTimer = setInterval(async () => {
+  const syncOnce = async () => {
     if (state.mode !== 'online' || !state.matchId || state.matchStatus === 'finished') return;
     const waitingJoin = state.matchStatus === 'waiting';
     const waitingOpponentMove = state.chess.turn() !== state.myColor;
@@ -439,7 +438,7 @@ function subscribeActiveOnlineMatch(matchId) {
       updateTurnHud();
     }
 
-    if (snap.match.turn_count > state.turnCount) {
+    if (snap.match.turn_count > state.turnCount && snap.match.current_fen) {
       const t = snap.latestTurn;
       await applyOpponentTurnData({
         turnNumber: snap.match.turn_count,
@@ -451,7 +450,10 @@ function subscribeActiveOnlineMatch(matchId) {
         triggeredEvent: t?.triggered_event
       });
     }
-  }, 2000);
+  };
+
+  syncOnce();
+  state.pollTimer = setInterval(syncOnce, 1800);
 }
 
 async function startSoloAiMatch() {

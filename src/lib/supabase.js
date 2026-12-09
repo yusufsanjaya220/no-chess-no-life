@@ -367,21 +367,26 @@ export async function broadcastMatchTurn(payload) {
 
 export async function fetchMatchSnapshot(matchId) {
   if (!supabase || !matchId) return null;
-  const { data: match, error } = await supabase
-    .from('matches')
-    .select('id, status, current_fen, turn_count, guest_name, guest_avatar')
-    .eq('id', matchId)
-    .maybeSingle();
+  try {
+    const { data: match, error } = await supabase
+      .from('matches')
+      .select('id, status, current_fen, turn_count, guest_name, guest_avatar')
+      .eq('id', matchId)
+      .maybeSingle();
 
-  if (error || !match) return null;
+    if (error || !match) return null;
 
-  const { data: latestTurn } = await supabase
-    .from('match_turns')
-    .select('*')
-    .eq('match_id', matchId)
-    .order('turn_number', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    const { data: latestTurn } = await supabase
+      .from('match_turns')
+      .select('*')
+      .eq('match_id', matchId)
+      .order('turn_number', { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
-  return { match, latestTurn };
+    return { match, latestTurn: latestTurn || null };
+  } catch (err) {
+    console.warn('[Supabase] fetchMatchSnapshot error:', err.message);
+    return null;
+  }
 }
