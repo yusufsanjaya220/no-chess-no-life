@@ -356,9 +356,39 @@ export async function evaluateCommandWithAI({
   legalMovesForPiece,
   geminiApiKey
 }) {
-  const apiKey = (geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+  const manualKey = (geminiApiKey || '').trim();
 
-  if (!apiKey) {
+  // 1. Prefer secure backend endpoint (/api/evaluate) when no manual client key is overridden
+  if (!manualKey) {
+    try {
+      const res = await fetch('/api/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          piece,
+          intendedMove,
+          promptText,
+          quickTag,
+          fen,
+          isCapture,
+          isInCheck,
+          isDestinationAttacked
+        })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.result) {
+          return {
+            source: 'gemini-server',
+            result: sanitizeAiPayload(data.result, piece, { isDanger: isDestinationAttacked })
+          };
+        }
+      }
+    } catch {
+      // Fallback to local simulator when offline or running plain vite dev without /api
+    }
+
     return {
       source: 'local-sim',
       result: simulatePieceEvaluation({
@@ -400,7 +430,7 @@ Aturan psikologis:
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(manualKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
